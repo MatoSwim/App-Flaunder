@@ -31,8 +31,8 @@ button{font:inherit;border:0;border-radius:9px;padding:8px 14px;background:#e8e8
   <div class="card" id="aviso"></div>
   <p style="text-align:center;margin-top:18px"><button onclick="print()">Imprimir o guardar en PDF</button></p>
 </main>
-<script src="js/config.js?v=5"></script>
-<script src="js/aviso.js?v=5"></script>
+<script src="js/config.js?v=6"></script>
+<script src="js/aviso.js?v=6"></script>
 <script>
   const pintar = e => { document.getElementById('aviso').innerHTML = avisoPrivacidadHTML(e); if (e && e.nombre) document.getElementById('esc').textContent = e.nombre; };
   pintar(null);

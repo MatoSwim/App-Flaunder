@@ -382,7 +382,7 @@ async function arrancar() {
     nubeSincronizar();
     if (pushConfigurado() && pushSoportado() && Notification.permission === 'granted' && pushLocal()) activarPush(true);
   } else renderAll();
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => { });
 }
 window.addEventListener('DOMContentLoaded', arrancar);
 
