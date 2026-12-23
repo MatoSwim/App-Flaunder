@@ -430,7 +430,7 @@ async function activarPush(silencioso) {
     }
     localStorage.setItem(CLAVE('push'), JSON.stringify({ token, prefs, user: USER.id }));
     escucharPush(msg);
-    if (!silencioso) toast('Notificaciones activadas', 'ok');
+    if (!silencioso) { toast('Notificaciones activadas · te mandamos una de prueba', 'ok'); nubeApi('pushProbar').catch(e => console.error(e)); }
     return true;
   } catch (e) { console.error(e); if (!silencioso) toast('No se pudieron activar: ' + e.message, 'bad'); return false; }
 }
