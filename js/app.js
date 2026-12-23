@@ -92,7 +92,7 @@ function datosIniciales(){
       cupo_grupo:5, cupo_bebes:1, cupo_adolescentes:8, cupo_adultos:8, cupo_particular:1,
       niveles:'Principiantes, Intermedios, Avanzados',
       categoriasGasto:'Químicos y cloro, Renta, Luz, Agua, Gas, Mantenimiento, Limpieza, Papelería, Mercancía tiendita, Otros',
-      folioRecibo:1, folioTienda:1, version:2, waDueno:'', informeMes:''
+      folioRecibo:1, folioTienda:1, version:2, waDueno:'', informeMes:'', msgRecordatorio:'', msgVencido:'', avisoStock:5
     },
     usuarios:[],
     maestros, clases, asignaciones, rotacion:[], suplencias:[], alumnos,
@@ -111,7 +111,7 @@ function datosIniciales(){
     ],
     ventasTienda:[], inventario:[],
     gastos:[], gastosFijos:[{id:uid('F'),concepto:'Renta del local',categoria:'Renta',monto:15000,dia:1,activo:true}],
-    turnos:[], nomina:[], bitacora:[]
+    turnos:[], nomina:[], recordatorios:[], bitacora:[]
   };
 }
 
@@ -145,9 +145,10 @@ const SHEETS = [
   {key:'paquetes',name:'Paquetes',cols:[['id','ID',10],['nombre','Paquete',28],['descripcion','Descripción',40],['precio','Precio',12,'money'],['cuentaMensualidad','Incluye mensualidad',18,'bool'],['activo','Activo',8,'bool']]},
   {key:'descuentos',name:'Descuentos',cols:[['id','ID',10],['nombre','Descuento',24],['tipo','Tipo (% o $)',12],['valor','Valor',9,'num'],['familiar','Automático familia',17,'bool'],['activo','Activo',8,'bool']]},
   {key:'usuarios',name:'Usuarios',cols:[['id','ID',10],['nombre','Nombre',24],['rol','Rol',15],['usuario','Usuario para entrar',18],['activo','Activo',8,'bool']]},
+  {key:'recordatorios',name:'Recordatorios de pago',cols:[['id','ID',10],['mes','Mes',10],['fecha','Fecha',12],['hora','Hora',8],['alumnos','Alumnos',40],['usuario','Envió',18],['clave','Familia (clave)',16]]},
   {key:'bitacora',name:'Bitácora',cols:[['fecha','Fecha',12],['hora','Hora',8],['usuario','Usuario',18],['accion','Acción',22],['detalle','Detalle',60]]},
 ];
-const CONFIG_LABELS = {nombre:'Nombre del negocio',direccion:'Dirección',telefono:'Teléfono',redes:'Redes / correo',leyenda:'Leyenda del recibo',diaLimite:'Día límite de pago',factorDoble:'Factor clase doble',precioAnual:'Precio inscripción anual',precioPrueba:'Precio clase de prueba',descontarPrueba:'Descontar prueba al inscribirse',fondoDefault:'Fondo de caja sugerido',niveles:'Niveles',categoriasGasto:'Categorías de gasto',folioRecibo:'Siguiente folio de recibo',folioTienda:'Siguiente folio tiendita',guardado:'Último guardado',version:'Versión de datos',waDueno:'WhatsApp del dueño (informes)',informeMes:'Último informe mensual enviado',logo:'Logo'};
+const CONFIG_LABELS = {nombre:'Nombre del negocio',direccion:'Dirección',telefono:'Teléfono',redes:'Redes / correo',leyenda:'Leyenda del recibo',diaLimite:'Día límite de pago',factorDoble:'Factor clase doble',precioAnual:'Precio inscripción anual',precioPrueba:'Precio clase de prueba',descontarPrueba:'Descontar prueba al inscribirse',fondoDefault:'Fondo de caja sugerido',niveles:'Niveles',categoriasGasto:'Categorías de gasto',folioRecibo:'Siguiente folio de recibo',folioTienda:'Siguiente folio tiendita',guardado:'Último guardado',version:'Versión de datos',waDueno:'WhatsApp del dueño (informes)',msgRecordatorio:'Mensaje de recordatorio de pago',msgVencido:'Mensaje de pago vencido',avisoStock:'Avisar cuando queden (piezas)',informeMes:'Último informe mensual enviado',logo:'Logo'};
 TIPOS.forEach(t=>{ const k=TIPO_KEY[t]; CONFIG_LABELS['suelta_'+k]='Clase suelta: '+t; CONFIG_LABELS['tarifa_'+k]='Pago a maestro por clase: '+t; CONFIG_LABELS['dur_'+k]='Duración (min): '+t; CONFIG_LABELS['cupo_'+k]='Cupo por maestro: '+t; });
 
 /* ============ ESTADO ============ */
@@ -632,9 +633,9 @@ const TABBAR = ['inicio','cobrar','alumnos','caja'];
 function iniciales(n){ return String(n||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join(''); }
 function menuMas(){
   const items=NAV.filter(n=>!n.admin||esAdmin()).map(n=>n.sep?`<div class="ml-sep">${n.sep}</div>`:`<button class="${UI.view===n.k?'on':''}" onclick="closeModal();go('${n.k}')">${ico(n.ic)}<span>${n.t}</span><i>›</i></button>`).join('');
-  openModal('Menú',`<div class="menu-list">${items}</div><div class="ml-user"><b>${esc(USER.nombre)}</b><span class="muted"> · ${esc(USER.rol)}</span><div class="row" style="margin-top:10px"><button class="btn" onclick="closeModal();cambiarPassModal()">Cambiar contraseña</button><button class="btn bad" onclick="closeModal();salir()">Cerrar sesión</button></div></div>`);
+  openModal('Menú',`<div class="menu-list">${items}</div><div class="ml-user"><b>${esc(USER.nombre)}</b><span class="muted"> · ${esc(USER.rol)}</span><div class="row" style="margin-top:10px"><button class="btn" onclick="closeModal();notifModal()">Notificaciones</button><button class="btn" onclick="closeModal();cambiarPassModal()">Cambiar contraseña</button><button class="btn bad" onclick="closeModal();salir()">Cerrar sesión</button></div></div>`);
 }
-function menuUsuario(){ openModal(esc(USER.nombre),`<p class="muted" style="margin-top:0">${esc(USER.rol)} · usuario <b>${esc(USER.usuario||'')}</b></p><div class="menu-list"><button onclick="closeModal();cambiarPassModal()"><span>Cambiar mi contraseña</span><i>›</i></button><button onclick="closeModal();nubeDetalle()"><span>Estado de la sincronización</span><i>›</i></button><button class="danger" onclick="closeModal();salir()"><span>Cerrar sesión</span></button></div>`); }
+function menuUsuario(){ openModal(esc(USER.nombre),`<p class="muted" style="margin-top:0">${esc(USER.rol)} · usuario <b>${esc(USER.usuario||'')}</b></p><div class="menu-list"><button onclick="closeModal();cambiarPassModal()"><span>Cambiar mi contraseña</span><i>›</i></button><button onclick="closeModal();notifModal()"><span>Notificaciones</span><i>›</i></button><button onclick="closeModal();nubeDetalle()"><span>Estado de la sincronización</span><i>›</i></button><button class="danger" onclick="closeModal();salir()"><span>Cerrar sesión</span></button></div>`); }
 const TITLES = {inicio:'Inicio',cobrar:'Inscribir y cobrar',alumnos:'Alumnos',horario:'Horario por maestro',armar:'Armar horario',tienda:'Tiendita',caja:'Caja y cortes',reportes:'Reportes',gastos:'Gastos',nomina:'Nómina quincenal',config:'Configuración'};
 const VIEWS = {};
 
@@ -689,6 +690,12 @@ function renderView(){ const v=$('#view'); if(!v) return; try{ v.innerHTML=VIEWS
 /* ============ LOGIN: ver nube.js ============ */
 
 /* ============ INICIO ============ */
+function tarjetaCobranza(){
+  const d=new Date().getDate(), lim=num(cfg('diaLimite'))||5; if(d<lim-3||d>lim+10) return '';
+  const fams=familiasPendientes(mesActual()), falta=fams.filter(f=>!f.env&&f.a.telefono).length; if(!fams.length) return '';
+  const n=sum(fams,f=>f.al.length);
+  return `<div class="card" style="margin-bottom:16px"><div class="row"><div style="flex:1;min-width:220px"><h3>${d<lim?(d===lim-1?'Mañana es día de pago':`El ${lim} es día de pago`):d===lim?'Hoy es día de pago':'Pasó el día de pago'}</h3><div class="muted">${n} alumno${n===1?'':'s'} sin pagar ${mesNombre(mesActual()).split(' ')[0].toLowerCase()} · ${falta?`${falta} familia${falta===1?'':'s'} sin recordatorio`:'ya se mandaron todos los recordatorios'}</div></div><button class="btn ok" onclick="UI.tabs.alumnos='cobranza';go('alumnos')">${ico('wa')} Mandar recordatorios</button></div></div>`;
+}
 function tarjetaInformeMes(){
   const prev=mesSumar(mesActual(),-1);
   if(!esAdmin() && !cfg('waDueno')) return '';
@@ -734,7 +741,7 @@ VIEWS.inicio = () => {
   return `
   <div class="row" style="margin-bottom:16px"><div><h2>${saludo}, ${esc(USER.nombre.split(' ')[0])}</h2><div class="muted">${DIAS_L[new Date().getDay()||7]} ${fechaBonita(hoy())}</div></div></div>
   ${!tr?`<div class="card" style="background:var(--warn-soft);margin-bottom:16px"><div class="row"><div style="flex:1"><h3>La caja está cerrada</h3><div class="muted">Ábrela para poder cobrar inscripciones y vender en la tiendita.</div></div><button class="btn pri lg" onclick="abrirTurnoModal()">${ico('caja')} Abrir caja</button></div></div>`:''}
-  ${tarjetaInformeMes()}${primerosPasos()}${kpis}
+  ${tarjetaPush()}${tarjetaCobranza()}${tarjetaInformeMes()}${primerosPasos()}${kpis}
   <div class="grid g2">
     <div class="card"><div class="card-h"><h3>Accesos rápidos</h3></div>
       <div class="grid g2">
@@ -752,17 +759,38 @@ VIEWS.inicio = () => {
   <div class="card"><div class="card-h"><h3>Pendientes y avisos</h3></div>${alerts.length?`<div class="list-alert">${alerts.join('')}</div>`:`<div class="empty">Todo en orden. Sin avisos.</div>`}</div>`;
 };
 
-function modalReciboListo(folio,cambio){
-  const r=DB.recibos.find(x=>x.folio===folio), a=byId(DB.alumnos,r.alumnoId);
-  openModal('Pago registrado',`<div style="text-align:center"><div style="font-size:44px;line-height:1;color:var(--ok)">✓</div><h2 style="margin:8px 0 4px">${money(r.total)} · ${r.metodo}</h2><div class="muted">Folio <b>${folio}</b> · ${esc(r.alumno)}</div>${cambio?`<div class="hint ok" style="margin-top:12px;font-size:16px">Cambio a entregar: <b>${money(cambio)}</b></div>`:''}</div>
-    <button class="btn ok lg block" style="margin-top:18px" onclick="whatsRecibo('${folio}')">${ico('wa')} Mandar recibo por WhatsApp</button>
-    <div class="row" style="justify-content:center;margin-top:10px"><button class="btn" onclick="verRecibo('${folio}')">${ico('pdf')} Ver / imprimir</button>${a&&a.telefono?`<button class="btn ghost" onclick="abrirChat('${esc(a.telefono)}')">Abrir chat de ${esc((a.tutor||a.nombre).split(' ')[0])}</button>`:''}</div>
-    <p class="tiny muted" style="margin:10px 0 0;text-align:center">Se abre WhatsApp con el PDF adjunto; eliges el chat y envías. Si no aparece en tus contactos, primero toca “Abrir chat”.</p>`,
-    `<button class="btn pri" onclick="closeModal()">Nuevo cobro</button>`);
+function modalReciboListo(folios,cambio){
+  if(!Array.isArray(folios)) folios=[folios];
+  const recs=folios.map(f=>DB.recibos.find(x=>x.folio===f)).filter(Boolean); if(!recs.length) return;
+  const a=byId(DB.alumnos,recs[0].alumnoId)||{}, total=sum(recs,'total'), varios=recs.length>1;
+  openModal('Pago registrado',`<div style="text-align:center"><div style="font-size:44px;line-height:1;color:var(--ok)">✓</div><h2 style="margin:8px 0 4px">${money(total)} · ${recs[0].metodo}</h2>
+      ${varios?`<div class="muted">${recs.length} recibos, uno por alumno</div>`:`<div class="muted">Folio <b>${recs[0].folio}</b> · ${esc(recs[0].alumno)}</div>`}
+      ${cambio?`<div class="hint ok" style="margin-top:12px;font-size:16px">Cambio a entregar: <b>${money(cambio)}</b></div>`:''}</div>
+    ${varios?`<div class="lst" style="margin-top:14px">${recs.map(r=>`<div><span>${esc(r.alumno)} · <b>${r.folio}</b></span><span class="row" style="gap:8px"><span class="num">${money(r.total)}</span><button class="btn sm" onclick="verRecibo('${r.folio}')">Ver</button></span></div>`).join('')}</div>`:''}
+    <button class="btn ok lg block" style="margin-top:18px" onclick="whatsRecibos(['${folios.join("','")}'])">${ico('wa')} Mandar ${varios?'los recibos':'recibo'} por WhatsApp</button>
+    <div class="row" style="justify-content:center;margin-top:10px">${varios?'':`<button class="btn" onclick="verRecibo('${recs[0].folio}')">${ico('pdf')} Ver / imprimir</button>`}${a.telefono?`<button class="btn ghost" onclick="abrirChat('${esc(a.telefono)}')">Abrir chat de ${esc((a.tutor||a.nombre).split(' ')[0])}</button>`:''}</div>
+    <p class="tiny muted" style="margin:10px 0 0;text-align:center">${varios?'Van todos los PDFs en un solo mensaje. ':''}Se abre WhatsApp con ${varios?'los PDFs adjuntos':'el PDF adjunto'}; eliges el chat y envías. Si no aparece en tus contactos, primero toca “Abrir chat”.</p>`,
+    `<button class="btn pri" onclick="closeModal()">Listo</button>`);
 }
 function verRecibo(folio){ verPDF(ticketRecibo(folio),`Recibo_${folio}.pdf`); }
 function compartirRecibo(folio){ whatsRecibo(folio); }
 function abrirChat(tel){ window.open(waLink(tel,''),'_blank'); }
+function whatsRecibos(folios){
+  if(folios.length===1) return whatsRecibo(folios[0]);
+  const recs=folios.map(f=>DB.recibos.find(x=>x.folio===f)).filter(Boolean), a=byId(DB.alumnos,recs[0].alumnoId)||{};
+  const nombres=listaNombres(recs.map(r=>r.alumno.split(' ')[0]));
+  const msg=`Hola${a.tutor?' '+a.tutor.split(' ')[0]:''}, le compartimos los recibos de pago de *${nombres}* en ${cfg('nombre')}.\n\n${recs.map(r=>`• ${r.alumno} · Folio ${r.folio}: ${money(r.total)}`).join('\n')}\n*Total: ${money(sum(recs,'total'))}* (${recs[0].metodo})\n\n¡Gracias!`;
+  compartirPDFs(recs.map(r=>({t:ticketRecibo(r.folio),nombre:`Recibo_${r.folio}.pdf`})),msg,a.telefono,'los recibos');
+}
+function listaNombres(ns){ ns=ns.filter(Boolean); return ns.length<2?(ns[0]||''):ns.slice(0,-1).join(', ')+' y '+ns[ns.length-1]; }
+async function compartirPDFs(lista,texto,tel,que){
+  let files; try{ files=lista.map(x=>new File([pdfBlob(x.t)],x.nombre,{type:'application/pdf'})); }catch(e){ toast('No se pudo generar el PDF','bad'); return; }
+  if(navigator.canShare && navigator.canShare({files})){
+    try{ await navigator.share({files,text:texto}); return; } catch(e){ if(e.name==='AbortError') return; }
+  }
+  files.forEach((f,i)=>setTimeout(()=>descargarBlob(f,f.name),i*400));
+  if(tel){ window.open(waLink(tel,texto),'_blank'); toast(`Se descargaron ${que}: arrástralos al chat que se abrió.`); } else toast(`Se descargaron ${que}. Adjúntalos en WhatsApp.`);
+}
 function whatsRecibo(folio){
   const r=DB.recibos.find(x=>x.folio===folio), a=byId(DB.alumnos,r.alumnoId)||{};
   const its=DB.reciboItems.filter(i=>i.folio===folio).map(i=>`• ${i.concepto}${i.mes?' '+mesNombre(i.mes):''}: ${money(i.precio)}`).join('\n');
@@ -783,198 +811,349 @@ async function compartirPDF(t,nombre,texto,tel,que){
 function verPDF(t,nombre){ let blob; try{ blob=pdfBlob(t); }catch(e){ toast('No se pudo generar el PDF','bad'); return; } const u=URL.createObjectURL(blob); const w=window.open(u,'_blank'); if(!w) descargarBlob(blob,nombre); }
 
 
-/* ============ INSCRIBIR Y COBRAR (una sola pantalla) ============ */
+/* ============ INSCRIBIR Y COBRAR ============ */
+/* Primero se elige qué se quiere hacer; cada opción tiene su propia pantalla:
+   - nuevo: inscribir alumno(s) nuevo(s), con hermanos del mismo papá
+   - mens:  cobrar mensualidad a alumnos que ya están en el horario (toda la familia junta)
+   - otro:  clase de prueba, clase suelta, paquete o inscripción
+   - horario: cambiar el horario de un alumno sin cobrar
+   Cada hermano lleva su propio recibo y folio; el WhatsApp sale en un solo mensaje. */
 let C = null;
-function cobrarReset(alumnoId){
-  C={alumnoId:'',q:'',nuevo:null,tipo:'Grupo',nivel:'',sel:{},mes:mesActual(),mens:true,anual:false,desc:false,cred:false,doble:false,precioMens:null,otros:[],metodo:'Efectivo',recibido:'',referencia:''};
-  const ns=NIVELES_TIPO('Grupo'); C.nivel=ns[0]||'';
-  if(alumnoId) cobrarElegirAlumno(alumnoId,true);
+function kidNuevo(pref){ const ns=NIVELES_TIPO('Grupo'); return Object.assign({nombre:'',fechaNac:'',tipo:'Grupo',nivel:ns[0]||'',sel:{},doble:false,anual:true,precioMens:null},pref||{}); }
+function cobrarReset(){ C={modo:null,mes:mesActual(),metodo:'Efectivo',recibido:'',referencia:'',q:'',fam:{tutor:'',telefono:''},kids:[kidNuevo()],ids:[],xm:{},otroA:null,otroNuevo:null,otros:[]}; }
+function cobrarNuevo(alumnoId,prefill){
+  cobrarReset();
+  if(alumnoId){ cMens(alumnoId,true); }
+  else if(prefill){ C.modo='nuevo'; Object.assign(C.kids[0],prefill); }
+  go('cobrar');
 }
-function cobrarNuevo(alumnoId,prefill){ cobrarReset(alumnoId); if(prefill) Object.assign(C,prefill); go('cobrar'); }
-function cobrarElegirAlumno(id,silent){
-  const a=byId(DB.alumnos,id); if(!a) return;
-  C.alumnoId=id; C.q=''; C.nuevo=null; C.otros=[]; C.precioMens=null;
-  const t=tipoAlumno(id); if(t) C.tipo=t;
-  const ns=NIVELES_TIPO(C.tipo);
-  const as=asigDe(id).filter(s=>s.c.tipo===C.tipo);
-  C.nivel = ns.length ? ((as[0]&&as[0].c.nivel)||(ns.includes(a.nivel)?a.nivel:ns[0])) : '';
-  C.sel={}; as.forEach(s=>{ C.sel[s.c.dia]=s.c.id; });
-  C.mes = mesPagado(id,mesActual()) ? mesSumar(mesActual(),1) : mesActual();
-  C.mens=true; C.anual=!(a.vencAnual && a.vencAnual>=hoy()); C.desc=familiaresActivos(a).length>0 && !!descFamiliar(); C.cred=num(a.creditoPrueba)>0; C.doble=!!a.doble;
-  if(!silent) renderView();
-}
-function cNuevoAlumno(){ C.alumnoId=''; C.nuevo={nombre:C.q.trim(),tutor:'',telefono:''}; C.q=''; C.anual=true; C.desc=false; C.cred=false; C.sel={}; renderView(); setTimeout(()=>{ const i=$('#nv_nombre'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length);} },30); }
+function cModo(m){ const keep={metodo:C.metodo}; cobrarReset(); C.modo=m; Object.assign(C,keep); renderView(); if(m==='mens'||m==='otro') setTimeout(()=>{ const q=$('#cq'); if(q) q.focus(); },40); if(m==='nuevo') setTimeout(()=>{ const i=$('#k0_nom'); if(i) i.focus(); },40); }
 function descFamiliar(){ return DB.descuentos.find(d=>d.activo&&d.familiar); }
-function cTipo(t){ C.tipo=t; const ns=NIVELES_TIPO(t); if(!ns.includes(C.nivel)) C.nivel=ns[0]||''; if(t!=='Grupo'&&!ns.length) C.nivel=''; cSyncSel(); C.precioMens=null; renderView(); }
-function cNivel(n){ C.nivel=n; cSyncSel(); C.precioMens=null; renderView(); }
-function cSyncSel(){ // conserva lo que el alumno ya tiene de ese tipo/nivel
-  C.sel={}; if(!C.alumnoId) return;
-  asigDe(C.alumnoId).filter(s=>s.c.tipo===C.tipo&&(!NIVELES_TIPO(C.tipo).length||s.c.nivel===C.nivel)).forEach(s=>C.sel[s.c.dia]=s.c.id);
-}
-function cToggle(dia,cid){ if(C.sel[dia]===cid) delete C.sel[dia]; else C.sel[dia]=cid; C.precioMens=null; renderView(); }
-function cDias(){ return Object.keys(C.sel).length; }
-function precioMensActual(){ if(C.precioMens!=null) return num(C.precioMens); const n=cDias(); if(!n) return 0; let p=precioMensual(C.tipo,n); if(C.doble) p*=num(cfg('factorDoble'))||2; return p; }
 function ocupacion(cid,exceptA){ return alumnosDeClase(cid).filter(a=>a.id!==exceptA).length; }
-
-function cConceptos(){
-  const a=byId(DB.alumnos,C.alumnoId), rows=[];
-  if(C.mens && cDias()) rows.push({k:'mens',concepto:'Mensualidad',txt:`Mensualidad ${mesNombre(C.mes).split(' ')[0].toLowerCase()} (${cDias()} día${cDias()>1?'s':''}${C.doble?', doble':''})`,precio:precioMensActual()});
-  if(C.anual) rows.push({k:'anual',concepto:'Inscripción anual',txt:'Inscripción anual',precio:num(cfg('precioAnual'))});
-  C.otros.forEach((o,i)=>rows.push({k:'otro'+i,concepto:o.concepto,txt:o.txt,precio:num(o.precio),idx:i}));
-  const subtotal=sum(rows,'precio');
-  let descuento=0,descNombre=''; const df=descFamiliar(); const mens=rows.find(r=>r.k==='mens');
-  if(C.desc && df && mens){ descuento=df.tipo==='%'?mens.precio*num(df.valor)/100:num(df.valor); descNombre=df.nombre; }
-  descuento=Math.min(subtotal,Math.round(descuento*100)/100);
-  let credito=0; if(C.cred && a && mens) credito=Math.min(num(a.creditoPrueba),subtotal-descuento);
-  return {rows,subtotal,descuento,descNombre,credito,total:Math.max(0,subtotal-descuento-credito)};
+function apellidos(n){ const p=String(n||'').trim().split(/\s+/); return p.length>1?p.slice(1).join(' '):''; }
+function factorDoble(d){ return d?(num(cfg('factorDoble'))||2):1; }
+function descMonto(precio){ const df=descFamiliar(); if(!df) return 0; return Math.round((df.tipo==='%'?precio*num(df.valor)/100:num(df.valor))*100)/100; }
+function familiaDe(a){ // hermanos activos: misma familia o mismo teléfono
+  const t=telLimpio(a.telefono), f=String(a.familia||'').trim().toLowerCase();
+  return DB.alumnos.filter(x=>x.activo && (x.id===a.id || (f && String(x.familia||'').trim().toLowerCase()===f) || (t.length>=10 && telLimpio(x.telefono)===t)));
+}
+function mensualidadDe(a,mes){ // precio de lista de un alumno ya acomodado
+  const n=asigDe(a.id).length, t=tipoAlumno(a.id); if(!n||!t) return 0;
+  return precioMensual(t,Math.min(5,num(a.diasSemana)||n))*factorDoble(a.doble);
 }
 
+/* ---------- conceptos de cada recibo ---------- */
+function conceptosKid(k,hermanos){
+  const n=Object.keys(k.sel).length, rows=[];
+  const pm = k.precioMens!=null ? num(k.precioMens) : (n?precioMensual(k.tipo,n)*factorDoble(k.doble):0);
+  if(n) rows.push({k:'mens',concepto:'Mensualidad',txt:`Mensualidad ${mesNombre(C.mes).split(' ')[0].toLowerCase()} (${n} día${n>1?'s':''}${k.doble?', doble':''})`,precio:pm});
+  if(k.anual) rows.push({k:'anual',concepto:'Inscripción anual',txt:'Inscripción anual',precio:num(cfg('precioAnual'))});
+  const df=descFamiliar(); let descuento=0,descNombre='';
+  if(hermanos && df && n){ descuento=Math.min(pm,descMonto(pm)); descNombre=df.nombre; }
+  const subtotal=sum(rows,'precio');
+  return {rows,subtotal,descuento,descNombre,credito:0,total:Math.max(0,subtotal-descuento)};
+}
+function conceptosMens(a){
+  const x=C.xm[a.id]||(C.xm[a.id]={});
+  const n=asigDe(a.id).length, rows=[];
+  const pm = x.precio!=null ? num(x.precio) : mensualidadDe(a,C.mes);
+  if(n && x.mens!==false) rows.push({k:'mens',concepto:'Mensualidad',txt:`Mensualidad ${mesNombre(C.mes).split(' ')[0].toLowerCase()} (${Math.min(5,num(a.diasSemana)||n)} día${(num(a.diasSemana)||n)>1?'s':''}${a.doble?', doble':''})`,precio:pm});
+  const debeAnual=!(a.vencAnual && a.vencAnual>=hoy());
+  if(x.anual===undefined) x.anual=debeAnual;
+  if(x.anual) rows.push({k:'anual',concepto:'Inscripción anual',txt:'Inscripción anual',precio:num(cfg('precioAnual'))});
+  const subtotal=sum(rows,'precio'), mens=rows.find(r=>r.k==='mens');
+  const hermanos=familiaDe(a).length>1, df=descFamiliar();
+  if(x.desc===undefined) x.desc=hermanos&&!!df;
+  let descuento=0,descNombre=''; if(x.desc && df && mens){ descuento=Math.min(mens.precio,descMonto(mens.precio)); descNombre=df.nombre; }
+  if(x.cred===undefined) x.cred=num(a.creditoPrueba)>0;
+  let credito=0; if(x.cred && mens) credito=Math.min(num(a.creditoPrueba),subtotal-descuento);
+  return {rows,subtotal,descuento,descNombre,credito,total:Math.max(0,subtotal-descuento-credito),hermanos,debeAnual};
+}
+function conceptosOtro(){ const rows=C.otros.map((o,i)=>({k:'otro'+i,idx:i,concepto:o.concepto,txt:o.txt,precio:num(o.precio)})); const s=sum(rows,'precio'); return {rows,subtotal:s,descuento:0,descNombre:'',credito:0,total:s}; }
+function cuentas(){ // lista de {nombre, K} que se van a cobrar en esta pantalla
+  if(C.modo==='nuevo'){ const her=C.kids.filter(k=>k.nombre.trim()).length>1; return C.kids.map((k,i)=>({i,nombre:k.nombre.trim()||`Alumno ${i+1}`,K:conceptosKid(k,her)})); }
+  if(C.modo==='mens') return C.ids.map(id=>byId(DB.alumnos,id)).filter(Boolean).map(a=>({a,nombre:a.nombre,K:conceptosMens(a)}));
+  if(C.modo==='otro'){ const n=C.otroA?byId(DB.alumnos,C.otroA).nombre:(C.otroNuevo&&C.otroNuevo.nombre)||''; return [{nombre:n,K:conceptosOtro()}]; }
+  return [];
+}
+
+/* ---------- pantalla ---------- */
 VIEWS.cobrar = () => {
   if(!C) cobrarReset();
-  const a=byId(DB.alumnos,C.alumnoId), tr=turnoAbierto(), mes=C.mes;
-  /* ---- 1. QUIÉN ---- */
-  let p1;
-  if(a){
-    const e=estadoAlumno(a,mesActual()), fam=familiaresActivos(a);
-    p1=`<div class="selcard"><div class="x"><b style="font-size:16px">${esc(a.nombre)}</b> <span class="muted">${a.fechaNac?'· '+edad(a.fechaNac)+' años':''}${a.tutor?' · '+esc(a.tutor):''}${a.telefono?' · '+esc(a.telefono):''}</span>
-      <div class="row" style="margin-top:6px;gap:6px"><span class="pill ${e.cls}">${mesNombre(mesActual())}: ${e.txt}</span>${fam.length?`<span class="pill gray">Hermanos: ${fam.map(f=>esc(f.nombre.split(' ')[0])).join(', ')}</span>`:''}${a.vencAnual&&a.vencAnual>=hoy()?`<span class="pill gray">Inscripción hasta ${fechaBonita(a.vencAnual)}</span>`:`<span class="pill warn">Debe inscripción anual</span>`}</div></div>
-      <button class="btn sm" onclick="alumnoModal('${a.id}')">Ficha</button><button class="btn sm" onclick="cobrarReset();renderView();setTimeout(()=>$('#cq')&&$('#cq').focus(),30)">Cambiar</button></div>`;
-  } else if(C.nuevo){
-    p1=`<div class="nuevobox"><div class="row" style="margin-bottom:8px"><b style="flex:1">Alumno nuevo — solo esto (lo demás se llena después en su ficha)</b><button class="btn sm ghost" onclick="C.nuevo=null;renderView()">Cancelar</button></div>
-      <div class="grid g3" style="gap:10px"><label class="f">Nombre del alumno *<input id="nv_nombre" class="in" value="${esc(C.nuevo.nombre)}" oninput="C.nuevo.nombre=this.value;paintCobro()"></label>
-      <label class="f">Mamá o papá<input class="in" value="${esc(C.nuevo.tutor)}" oninput="C.nuevo.tutor=this.value"></label>
-      <label class="f">WhatsApp<input class="in" inputmode="tel" placeholder="10 dígitos" value="${esc(C.nuevo.telefono)}" oninput="C.nuevo.telefono=this.value"></label></div></div>`;
-  } else {
-    p1=`<input id="cq" class="in big" autocomplete="off" placeholder="Escribe el nombre del alumno o de su mamá/papá…" value="${esc(C.q)}" oninput="C.q=this.value;buscarAlumnoCobro()"><div id="cres"></div>`;
-  }
-  /* ---- 2. GRUPO Y DÍAS ---- */
-  const ns=NIVELES_TIPO(C.tipo);
-  const clases=DB.clases.filter(c=>c.tipo===C.tipo&&(!ns.length||c.nivel===C.nivel));
+  if(!C.modo) return cobrarInicio();
+  const cuerpo = C.modo==='nuevo'?pantallaNuevo():C.modo==='mens'?pantallaMens():C.modo==='otro'?pantallaOtro():pantallaHorario();
+  const volver=`<button class="btn ghost" style="padding-left:0" onclick="cobrarReset();renderView()">‹ ¿Qué quieres hacer?</button>`;
+  if(C.modo==='horario') return volver+cuerpo;
+  return volver+`<div class="split"><div style="display:flex;flex-direction:column;gap:16px">${cuerpo}${seccionPago()}</div>${asideRecibo()}</div>`;
+};
+function cobrarInicio(){
+  const tr=turnoAbierto();
+  const op=(m,ic,t,d)=>`<button class="opcion" onclick="cModo('${m}')"><span class="oi">${ico(ic)}</span><span class="ox"><b>${t}</b><span>${d}</span></span><i>›</i></button>`;
+  return `${!tr?`<div class="hint warn" style="margin-bottom:16px">La caja está cerrada. <a href="#" onclick="abrirTurnoModal();return false">Ábrela</a> para poder cobrar (apartar lugares sí se puede).</div>`:''}
+  <h2 style="margin:4px 0 14px">¿Qué quieres hacer?</h2>
+  <div class="opciones">
+    ${op('mens','caja','Cobrar mensualidad','Alumno que ya viene. Se cobran juntos los hermanos.')}
+    ${op('nuevo','cobrar','Inscribir alumno nuevo','Datos, clase y días. Con botón para agregar hermanos.')}
+    ${op('otro','tienda','Otro cobro','Clase de prueba, clase suelta, paquete o inscripción.')}
+  </div>`;
+}
+
+/* ---------- 1) alumno nuevo + hermanos ---------- */
+function pantallaNuevo(){
+  return `<section class="card"><h2 style="margin-bottom:12px">Mamá o papá</h2>
+    <div class="fgrid"><label class="f">Nombre<input class="in" value="${esc(C.fam.tutor)}" placeholder="Ej. Laura López" oninput="C.fam.tutor=this.value"></label>
+    <label class="f">WhatsApp<input class="in" inputmode="tel" value="${esc(C.fam.telefono)}" placeholder="10 dígitos" oninput="C.fam.telefono=this.value"></label></div></section>
+  ${C.kids.map((k,i)=>bloqueKid(k,i)).join('')}
+  <button class="btn agregar" onclick="agregarHermano()">${ico('plus')} Agregar hermano</button>
+  ${mesSelector()}`;
+}
+function bloqueKid(k,i){
+  return `<section class="card kid"><div class="card-h"><h2>${C.kids.length>1?`Alumno ${i+1}${i>0?' <span class="muted" style="font-weight:500;font-size:15px">· hermano</span>':''}`:'Alumno'}</h2>${i>0?`<button class="x-btn" title="Quitar" onclick="C.kids.splice(${i},1);renderView()">×</button>`:''}</div>
+    <div class="fgrid" style="margin-bottom:14px"><label class="f">Nombre completo<input id="k${i}_nom" class="in" value="${esc(k.nombre)}" placeholder="Nombre y apellidos" oninput="C.kids[${i}].nombre=this.value;paintCobro()"></label>
+    <label class="f">Fecha de nacimiento<input class="in" type="date" value="${esc(k.fechaNac)}" onchange="C.kids[${i}].fechaNac=this.value"></label></div>
+    ${selectorClases(k,i,null)}
+    <label class="check tiny" style="margin-top:10px"><input type="checkbox" ${k.doble?'checked':''} onchange="C.kids[${i}].doble=this.checked;C.kids[${i}].precioMens=null;renderView()"> Clase doble (paga tiempo doble)</label></section>`;
+}
+function agregarHermano(){
+  const p=C.kids[C.kids.length-1];
+  C.kids.push(kidNuevo({nombre:apellidos(C.kids[0].nombre)?' '+apellidos(C.kids[0].nombre):'',tipo:p.tipo,nivel:p.nivel,anual:true}));
+  renderView(); setTimeout(()=>{ const n=$('#k'+(C.kids.length-1)+'_nom'); if(n){ n.focus(); n.setSelectionRange(0,0); n.scrollIntoView({block:'center',behavior:'smooth'}); } },40);
+}
+/* tabla de días y horas; i = índice del hermano (o null), a = alumno ya existente */
+function selectorClases(k,i,aId){
+  const ns=NIVELES_TIPO(k.tipo), mes=C.mes, ref=i!=null?`C.kids[${i}]`:'C.hk';
+  const clases=DB.clases.filter(c=>c.tipo===k.tipo&&(!ns.length||c.nivel===k.nivel));
   const horas=[...new Set(clases.map(c=>c.hora))].sort();
   const dias=[1,2,3,4,5,6,7].filter(d=>d<=6||clases.some(c=>c.dia===7));
-  const exceptA=C.alumnoId;
+  const otros=cid=>C.modo==='nuevo'?C.kids.filter((x,j)=>j!==i&&Object.values(x.sel).includes(cid)).length:0;
   const tabla = horas.length ? `<div class="slotwrap"><table class="slots"><thead><tr><th></th>${dias.map(d=>`<th>${DIAS[d]}</th>`).join('')}</tr></thead><tbody>${horas.map(h=>`<tr><td class="sh">${hora12(h)}<small>${hora12(claseFin(clases.find(c=>c.hora===h)))}</small></td>${dias.map(d=>{
-      const op=clases.filter(c=>c.dia===d&&c.hora===h).map(c=>({c,n:ocupacion(c.id,exceptA),m:maestroDe(c,mes)})).sort((x,y)=>(C.sel[d]===y.c.id)-(C.sel[d]===x.c.id)||(x.n/num(x.c.cupo))-(y.n/num(y.c.cupo)));
+      const op=clases.filter(c=>c.dia===d&&c.hora===h).map(c=>({c,n:ocupacion(c.id,aId)+otros(c.id),m:maestroDe(c,mes)})).sort((x,y)=>(k.sel[d]===y.c.id)-(k.sel[d]===x.c.id)||(x.n/num(x.c.cupo))-(y.n/num(y.c.cupo)));
       if(!op.length) return `<td><div class="slot none">—</div></td>`;
-      return `<td>${op.map(o=>{ const libres=num(o.c.cupo)-o.n, on=C.sel[d]===o.c.id, full=libres<=0&&!on;
-        return `<button class="slot ${on?'on':''} ${full?'full':''}" ${full?'disabled':''} onclick="cToggle(${d},'${o.c.id}')" title="${esc(claseTxt(o.c))}"><b>${on?'✓ ':''}${esc((nombreMaestro(o.m)||'Sin maestro').split(' ')[0])}</b><small>${full?'Lleno':libres<=0?'Su lugar':libres+(libres===1?' lugar':' lugares')}</small></button>`; }).join('')}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`
-    : `<div class="empty" style="padding:22px">No hay clases de <b>${esc(C.tipo)}${C.nivel?' '+esc(C.nivel):''}</b> en el horario. ${DB.maestros.length?`<a href="#" onclick="go('armar');return false">Ponerlas en Armar horario</a>`:`Primero <a href="#" onclick="go('armar');return false">registra maestros y arma su horario</a>.`}</div>`;
-  const selTxt=Object.entries(C.sel).sort((x,y)=>x[0]-y[0]).map(([d,cid])=>{ const c=byId(DB.clases,cid); return c?`<b>${DIAS_L[d]}</b> ${hora12(c.hora)} · ${esc(nombreMaestro(maestroDe(c,mes)))}`:''; }).filter(Boolean);
-  /* ---- 3. PAGO ---- */
-  const K=cConceptos();
-  const nombreRecibo = a? a.nombre : (C.nuevo&&C.nuevo.nombre) || '';
-  const puedeCobrar = (a || (C.nuevo&&C.nuevo.nombre.trim())) && K.rows.length && tr;
-  const puedeApartar = (a || (C.nuevo&&C.nuevo.nombre.trim())) && cDias();
-  const cambio=num(C.recibido)-K.total;
-  return `<div class="split"><div style="display:flex;flex-direction:column;gap:16px">
-    <section class="card"><div class="stp"><span class="n">1</span><h2>¿Quién?</h2></div>${p1}</section>
-    <section class="card"><div class="stp"><span class="n">2</span><h2>¿A qué clase y qué días?</h2><span class="spacer"></span><label class="tiny muted" style="display:flex;gap:6px;align-items:center">Mes<select class="in sm" style="width:auto" onchange="C.mes=this.value;renderView()">${[-1,0,1,2].map(k=>{const m=mesSumar(mesActual(),k);return `<option value="${m}" ${C.mes===m?'selected':''}>${mesNombre(m)}${a&&mesPagado(a.id,m)?' ✓':''}</option>`}).join('')}</select></label></div>
-      <div class="seg" style="margin-bottom:8px">${TIPOS.map(t=>`<button class="${C.tipo===t?'on':''}" onclick="cTipo('${t}')">${t==='Bebés'?'Bebé':t}</button>`).join('')}</div>
-      ${ns.length?`<div class="seg" style="margin-bottom:12px">${ns.map(n=>`<button class="${C.nivel===n?'on':''}" onclick="cNivel('${esc(n)}')">${esc(n)}</button>`).join('')}</div>`:''}
-      <div class="tiny muted" style="margin-bottom:6px;font-weight:600">Picale al día y la hora que va. Solo se puede elegir donde hay lugar.</div>
-      ${tabla}
-      ${selTxt.length?`<div class="hint" style="margin-top:10px;font-size:14px">${selTxt.length} día${selTxt.length>1?'s':''}: ${selTxt.join(' · ')}</div>`:''}
-    </section>
-    <section class="card"><div class="stp"><span class="n">3</span><h2>¿Cómo paga?</h2></div>
-      <div class="row" style="gap:8px">${METODOS.map(m=>`<button class="paybtn ${C.metodo===m?'on':''}" onclick="C.metodo='${m}';renderView()">${m}</button>`).join('')}
-      ${C.metodo==='Efectivo'?`<label class="row" style="gap:8px;font-weight:700;color:var(--ink2);margin-left:8px">Me dio <input class="in" style="width:120px;font-size:16px" inputmode="decimal" value="${esc(C.recibido)}" oninput="C.recibido=this.value;paintCobro()"></label><b id="ccambio" style="font-size:16px"></b>`:`<label class="row" style="gap:8px;font-weight:700;color:var(--ink2);margin-left:8px">Referencia <input class="in" style="width:160px" value="${esc(C.referencia)}" oninput="C.referencia=this.value"></label>`}</div>
-      <div class="row" style="margin-top:14px;gap:6px"><span class="tiny muted" style="font-weight:700">¿Otro cobro?</span>
-        <button class="btn sm" onclick="cOtro('Clase de prueba')">+ Clase de prueba</button><button class="btn sm" onclick="cOtro('Clase suelta')">+ Clase suelta</button>${DB.paquetes.some(p=>p.activo)?`<button class="btn sm" onclick="cPaquete()">+ Paquete</button>`:''}
-        <label class="check tiny" style="margin-left:auto"><input type="checkbox" ${C.doble?'checked':''} onchange="C.doble=this.checked;C.precioMens=null;renderView()"> Clase doble</label></div>
-    </section>
-  </div>
-  <aside class="card recibo">
-    <div class="tiny" style="font-weight:800;color:var(--ink2);letter-spacing:.05em">RECIBO</div>
-    <div style="font-size:19px;font-weight:800;margin:4px 0 2px">${esc(nombreRecibo)||'<span class="faint">—</span>'}</div>
-    <div class="tiny muted">${selTxt.length?selTxt.join('<br>'):'Sin días elegidos'}</div>
-    <div class="conceptos">
-      ${cDias()?`<label class="cl"><input type="checkbox" ${C.mens?'checked':''} onchange="C.mens=this.checked;renderView()"><span>Mensualidad ${mesNombre(C.mes).split(' ')[0].toLowerCase()} (${cDias()} día${cDias()>1?'s':''}${C.doble?', doble':''})</span>${esAdmin()?`<input class="in sm precio" value="${precioMensActual()}" onchange="C.precioMens=this.value;renderView()" title="Solo administrador">`:`<b>${money0(precioMensActual())}</b>`}</label>`:''}
-      <label class="cl"><input type="checkbox" ${C.anual?'checked':''} onchange="C.anual=this.checked;renderView()"><span>Inscripción anual</span><b>${money0(cfg('precioAnual'))}</b></label>
-      ${C.otros.map((o,i)=>`<div class="cl"><span style="width:17px"></span><span>${esc(o.txt)}</span><b>${money0(o.precio)}</b><a href="#" class="x" onclick="C.otros.splice(${i},1);renderView();return false" title="Quitar">×</a></div>`).join('')}
-      ${descFamiliar()&&(a?familiaresActivos(a).length:false)?`<label class="cl" style="color:var(--ok)"><input type="checkbox" ${C.desc?'checked':''} onchange="C.desc=this.checked;renderView()"><span>${esc(descFamiliar().nombre)} (${descFamiliar().tipo==='%'?descFamiliar().valor+'%':money0(descFamiliar().valor)})</span><b>${K.descuento?'−'+money0(K.descuento):''}</b></label>`:''}
-      ${a&&num(a.creditoPrueba)>0?`<label class="cl" style="color:var(--ok)"><input type="checkbox" ${C.cred?'checked':''} onchange="C.cred=this.checked;renderView()"><span>Clase de prueba ya pagada</span><b>${K.credito?'−'+money0(K.credito):''}</b></label>`:''}
-    </div>
-    <div class="tot"><span>Total</span><span id="ctotal">${money0(K.total)}</span></div>
-    <button id="cbtn" class="btn ok lg block" style="margin-top:14px;font-size:17px;padding:15px" ${puedeCobrar?'':'disabled'} onclick="confirmarCobro()">Cobrar ${money0(K.total)}</button>
-    <button class="btn block" style="margin-top:8px" ${puedeApartar?'':'disabled'} onclick="soloApartar()" title="Como anotarlo con lápiz: guarda sus días sin cobrar">Solo apartar lugar (sin cobrar)</button>
-    ${!tr?`<div class="hint warn" style="margin-top:10px">La caja está cerrada. <a href="#" onclick="abrirTurnoModal();return false">Abrir caja</a> para cobrar.</div>`:''}
-    <p class="tiny muted" style="margin:12px 0 0">La inscripción y el descuento de hermanos se marcan solos cuando aplican.</p>
-  </aside></div>`;
-};
-VIEWS.cobrar_after = () => { paintCobro(); if(!C.alumnoId && !C.nuevo){ buscarAlumnoCobro(); const q=$('#cq'); if(q&&!q.dataset.f){ q.dataset.f=1; q.focus(); q.setSelectionRange(q.value.length,q.value.length);} } };
-function paintCobro(){
-  const K=cConceptos(), c=$('#ccambio'); if(c){ const d=num(C.recibido)-K.total; c.textContent=num(C.recibido)?(d<0?'Falta '+money0(-d):'Cambio: '+money(d)):''; c.style.color=d<0?'var(--bad)':'var(--ok)'; }
-  const b=$('#cbtn'); if(b){ const a=byId(DB.alumnos,C.alumnoId); b.disabled=!((a||(C.nuevo&&C.nuevo.nombre.trim()))&&K.rows.length&&turnoAbierto()); }
+      return `<td>${op.map(o=>{ const libres=num(o.c.cupo)-o.n, on=k.sel[d]===o.c.id, full=libres<=0&&!on;
+        return `<button class="slot ${on?'on':''} ${full?'full':''}" ${full?'disabled':''} onclick="cToggle(${i==null?'null':i},${d},'${o.c.id}')" title="${esc(claseTxt(o.c))}"><b>${on?'✓ ':''}${esc((nombreMaestro(o.m)||'Sin maestro').split(' ')[0])}</b><small>${full?'Lleno':on&&libres<=0?'Su lugar':libres+(libres===1?' lugar':' lugares')}</small></button>`; }).join('')}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`
+    : `<div class="empty" style="padding:18px">No hay clases de <b>${esc(k.tipo)}${k.nivel?' '+esc(k.nivel):''}</b> en el horario. ${DB.maestros.length?`<a href="#" onclick="go('armar');return false">Ponerlas en Armar horario</a>`:`Primero <a href="#" onclick="go('armar');return false">registra maestros y arma su horario</a>.`}</div>`;
+  const selTxt=Object.entries(k.sel).sort((x,y)=>x[0]-y[0]).map(([d,cid])=>{ const c=byId(DB.clases,cid); return c?`<b>${DIAS_L[d]}</b> ${hora12(c.hora)} · ${esc(nombreMaestro(maestroDe(c,mes)))}`:''; }).filter(Boolean);
+  return `<div class="seg" style="margin-bottom:8px">${TIPOS.map(t=>`<button class="${k.tipo===t?'on':''}" onclick="cTipo(${i==null?'null':i},'${t}')">${t==='Bebés'?'Bebé':t}</button>`).join('')}</div>
+    ${ns.length?`<div class="seg" style="margin-bottom:12px">${ns.map(n=>`<button class="${k.nivel===n?'on':''}" onclick="cNivel(${i==null?'null':i},'${esc(n)}')">${esc(n)}</button>`).join('')}</div>`:''}
+    <div class="tiny muted" style="margin-bottom:6px;font-weight:600">Pícale al día y la hora que va. Solo se puede elegir donde hay lugar.</div>${tabla}
+    ${selTxt.length?`<div class="hint" style="margin-top:10px">${selTxt.length} día${selTxt.length>1?'s':''}: ${selTxt.join(' · ')}</div>`:''}`;
 }
-function buscarAlumnoCobro(){
+function kidRef(i){ return i==null?C.hk:C.kids[i]; }
+function cTipo(i,t){ const k=kidRef(i); k.tipo=t; const ns=NIVELES_TIPO(t); if(!ns.includes(k.nivel)) k.nivel=ns[0]||''; k.sel={}; if(i==null) syncHk(); k.precioMens=null; renderView(); }
+function cNivel(i,n){ const k=kidRef(i); k.nivel=n; k.sel={}; if(i==null) syncHk(); k.precioMens=null; renderView(); }
+function cToggle(i,dia,cid){ const k=kidRef(i); if(k.sel[dia]===cid) delete k.sel[dia]; else k.sel[dia]=cid; k.precioMens=null; renderView(); }
+function mesSelector(){ return `<section class="card"><div class="row"><h3 style="flex:1">¿Qué mes paga?</h3><select class="in" style="width:auto" onchange="C.mes=this.value;renderView()">${[-1,0,1,2].map(k=>{const m=mesSumar(mesActual(),k);return `<option value="${m}" ${C.mes===m?'selected':''}>${mesNombre(m)}</option>`}).join('')}</select></div></section>`; }
+
+/* ---------- 2) mensualidad ---------- */
+function cMens(id,silent){
+  const a=byId(DB.alumnos,id); if(!a) return;
+  C.modo='mens'; C.q=''; C.xm={};
+  const fam=familiaDe(a);
+  const mes = mesPagado(id,mesActual()) ? mesSumar(mesActual(),1) : mesActual(); C.mes=mes;
+  C.ids=[a.id].concat(fam.filter(x=>x.id!==a.id && asigDe(x.id).length && !mesPagado(x.id,mes)).map(x=>x.id));
+  if(!silent) renderView();
+}
+function pantallaMens(){
+  if(!C.ids.length) return `<section class="card"><h2 style="margin-bottom:12px">¿A quién le cobras?</h2><input id="cq" class="in big" autocomplete="off" placeholder="Nombre del alumno, de su mamá o papá, o teléfono" value="${esc(C.q)}" oninput="C.q=this.value;buscarCobro()"><div id="cres"></div></section>`;
+  const a0=byId(DB.alumnos,C.ids[0]), fam=familiaDe(a0);
+  const card=a=>{ const on=C.ids.includes(a.id), h=horarioAlumno(a.id,C.mes), e=estadoAlumno(a,C.mes), pag=mesPagado(a.id,C.mes);
+    return `<div class="fam-al ${on?'on':''}"><label class="check" style="align-items:flex-start;flex:1"><input type="checkbox" ${on?'checked':''} ${pag?'disabled':''} onchange="cIncluir('${a.id}',this.checked)"><span><b style="font-size:15px">${esc(a.nombre)}</b> <span class="pill ${pag?'ok':e.cls}">${pag?'Ya pagó '+mesNombre(C.mes).split(' ')[0].toLowerCase():e.txt}</span>
+      <span class="tiny muted" style="display:block;margin-top:3px">${h.length?h.map(x=>`${DIAS[x.dia]} ${hora12(x.hora)} ${esc(x.clase)} · ${esc((x.maestro||'').split(' ')[0])}`).join(' · '):'Sin horario'}</span></span></label>
+      <button class="btn sm" onclick="cobrarHorario('${a.id}')">Cambiar horario</button></div>`; };
+  return `<section class="card"><div class="card-h"><h2>${fam.length>1?'Familia':'Alumno'}</h2><button class="btn sm" onclick="C.ids=[];C.xm={};renderView();setTimeout(()=>$('#cq')&&$('#cq').focus(),30)">Buscar otro</button></div>
+    <div class="tiny muted" style="margin:-6px 0 10px">${esc(a0.tutor||'')}${a0.telefono?' · '+esc(a0.telefono):''}</div>
+    <div class="fam-list">${fam.map(card).join('')}</div>
+    ${fam.length>1?`<p class="tiny muted" style="margin:10px 0 0">Palomea a los hermanos que pagan hoy. Cada uno lleva su recibo y folio; el WhatsApp sale en un solo mensaje.</p>`:''}</section>
+  ${mesSelector()}`;
+}
+function cIncluir(id,on){ if(on){ if(!C.ids.includes(id)) C.ids.push(id); } else { C.ids=C.ids.filter(x=>x!==id); delete C.xm[id]; } renderView(); }
+function buscarCobro(){
   const box=$('#cres'); if(!box) return;
   const q=C.q.trim().toLowerCase();
-  if(!q){ box.innerHTML=DB.alumnos.length?'':`<div class="tiny muted" style="margin-top:8px">Aún no hay alumnos. Escribe el nombre y registra al primero.</div>`; return; }
-  const res=DB.alumnos.filter(a=>[a.nombre,a.tutor,a.telefono,a.familia].join(' ').toLowerCase().includes(q)).slice(0,6);
-  box.innerHTML=`<div class="sres">${res.map(a=>{const e=estadoAlumno(a,mesActual());return `<button onclick="cobrarElegirAlumno('${a.id}')"><span><b>${esc(a.nombre)}</b> <span class="tiny muted">${a.tutor?'· '+esc(a.tutor):''} ${esc(a.telefono||'')}</span></span><span class="pill ${e.cls}">${e.txt}</span></button>`}).join('')}<button class="nuevo" onclick="cNuevoAlumno()">+ Es alumno nuevo: “${esc(C.q.trim())}”</button></div>`;
+  if(!q){ box.innerHTML=DB.alumnos.length?'':`<div class="tiny muted" style="margin-top:8px">Aún no hay alumnos.</div>`; return; }
+  const res=DB.alumnos.filter(a=>[a.nombre,a.tutor,a.telefono,a.familia].join(' ').toLowerCase().includes(q)).slice(0,7);
+  const fn=C.modo==='otro'?'cOtroAlumno':'cMens';
+  box.innerHTML=`<div class="sres">${res.map(a=>{const e=estadoAlumno(a,mesActual());return `<button onclick="${fn}('${a.id}')"><span><b>${esc(a.nombre)}</b> <span class="tiny muted">${a.tutor?'· '+esc(a.tutor):''} ${esc(a.telefono||'')}</span></span><span class="pill ${e.cls}">${e.txt}</span></button>`}).join('')}${C.modo==='otro'?`<button class="nuevo" onclick="cOtroNuevo()">+ Es alguien nuevo: “${esc(C.q.trim())}”</button>`:`<button class="nuevo" onclick="const n=C.q.trim();cModo('nuevo');C.kids[0].nombre=n;renderView()">+ No está: inscribir alumno nuevo</button>`}</div>`;
+}
+
+/* ---------- 3) otro cobro ---------- */
+function cOtroAlumno(id){ C.otroA=id; C.otroNuevo=null; C.q=''; renderView(); }
+function cOtroNuevo(){ C.otroA=null; C.otroNuevo={nombre:C.q.trim(),tutor:'',telefono:''}; C.q=''; renderView(); }
+function pantallaOtro(){
+  const a=C.otroA&&byId(DB.alumnos,C.otroA);
+  const quien = a ? `<div class="selcard"><div class="x"><b style="font-size:16px">${esc(a.nombre)}</b> <span class="muted">${a.tutor?'· '+esc(a.tutor):''}${a.telefono?' · '+esc(a.telefono):''}</span></div><button class="btn sm" onclick="C.otroA=null;renderView()">Cambiar</button></div>`
+    : C.otroNuevo ? `<div class="fgrid"><label class="f full">Nombre<input class="in" value="${esc(C.otroNuevo.nombre)}" oninput="C.otroNuevo.nombre=this.value;paintCobro()"></label><label class="f">Mamá o papá<input class="in" value="${esc(C.otroNuevo.tutor)}" oninput="C.otroNuevo.tutor=this.value"></label><label class="f">WhatsApp<input class="in" inputmode="tel" value="${esc(C.otroNuevo.telefono)}" oninput="C.otroNuevo.telefono=this.value"></label></div>`
+    : `<input id="cq" class="in big" autocomplete="off" placeholder="Nombre del alumno o de su mamá/papá" value="${esc(C.q)}" oninput="C.q=this.value;buscarCobro()"><div id="cres"></div>`;
+  const tipoSel=C.otroTipo||'Grupo';
+  return `<section class="card"><h2 style="margin-bottom:12px">¿Quién?</h2>${quien}</section>
+  <section class="card"><h2 style="margin-bottom:12px">¿Qué cobras?</h2>
+    <div class="seg" style="margin-bottom:12px">${TIPOS.map(t=>`<button class="${tipoSel===t?'on':''}" onclick="C.otroTipo='${t}';renderView()">${t==='Bebés'?'Bebé':t}</button>`).join('')}</div>
+    <div class="row" style="gap:8px"><button class="btn" onclick="cOtro('Clase de prueba')">+ Clase de prueba · ${money0(cfg('precioPrueba'))}</button><button class="btn" onclick="cOtro('Clase suelta')">+ Clase suelta · ${money0(cfg('suelta_'+TIPO_KEY[tipoSel]))}</button><button class="btn" onclick="C.otros.push({concepto:'Inscripción anual',txt:'Inscripción anual',precio:num(cfg('precioAnual'))});renderView()">+ Inscripción anual</button>${DB.paquetes.some(p=>p.activo)?`<button class="btn" onclick="cPaquete()">+ Paquete</button>`:''}</div>
+    <p class="tiny muted" style="margin:10px 0 0">Si paga una clase de prueba y después se inscribe, se le descuenta sola de su primera mensualidad.</p></section>`;
 }
 function cOtro(concepto){
-  const t=C.tipo, precio = concepto==='Clase de prueba' ? num(cfg('precioPrueba')) : num(cfg('suelta_'+TIPO_KEY[t]));
-  C.otros.push({concepto,txt:`${concepto} (${t==='Bebés'?'bebé':t.toLowerCase()})`,precio,tipo:t});
-  if(concepto==='Clase de prueba' && !C.alumnoId){ C.anual=false; C.mens=false; }
-  renderView();
+  const t=C.otroTipo||'Grupo', precio = concepto==='Clase de prueba' ? num(cfg('precioPrueba')) : num(cfg('suelta_'+TIPO_KEY[t]));
+  C.otros.push({concepto,txt:`${concepto} (${t==='Bebés'?'bebé':t.toLowerCase()})`,precio,tipo:t}); renderView();
 }
 function cPaquete(){
   const ps=DB.paquetes.filter(p=>p.activo);
-  openModal('Agregar paquete',`<div class="list-alert">${ps.map(p=>`<div style="cursor:pointer" onclick="C.otros.push({concepto:'Paquete',txt:'${esc(p.nombre).replace(/'/g,'')}',precio:${num(p.precio)},paqueteId:'${p.id}',cuenta:${!!p.cuentaMensualidad}});${p.cuentaMensualidad?'C.mens=false;':''}closeModal();renderView()"><span class="x"><b>${esc(p.nombre)}</b><div class="tiny muted">${esc(p.descripcion||'')}</div></span><b>${money(p.precio)}</b></div>`).join('')}</div>`);
+  openModal('Agregar paquete',`<div class="list-alert">${ps.map(p=>`<div style="cursor:pointer;padding:12px 14px" onclick="C.otros.push({concepto:'Paquete',txt:'${esc(p.nombre).replace(/'/g,'')}',precio:${num(p.precio)},paqueteId:'${p.id}'});closeModal();renderView()"><span class="x"><b>${esc(p.nombre)}</b><div class="tiny muted">${esc(p.descripcion||'')}</div></span><b>${money(p.precio)}</b></div>`).join('')}</div>`);
 }
-function guardarAlumnoDeCobro(){
-  let a=byId(DB.alumnos,C.alumnoId);
-  if(!a){
-    const n=(C.nuevo&&C.nuevo.nombre||'').trim(); if(!n){ toast('Escribe el nombre del alumno','bad'); return null; }
-    const dup=DB.alumnos.find(x=>x.nombre.trim().toLowerCase()===n.toLowerCase());
-    if(dup && !confirm(`Ya existe “${dup.nombre}”. ¿Registrar otro alumno con el mismo nombre?`)) return null;
-    a={id:uid('A'),nombre:n,fechaNac:'',tutor:C.nuevo.tutor.trim(),telefono:C.nuevo.telefono.trim(),familia:'',nivel:C.nivel||'',diasSemana:0,doble:false,activo:true,alta:hoy(),vencAnual:'',creditoPrueba:0,notas:''};
-    DB.alumnos.push(a); log('Nuevo alumno',a.nombre);
-  }
-  // horario: reemplaza sus clases de este tipo por las elegidas
-  const elegidas=Object.values(C.sel);
-  for(const cid of elegidas){ const c=byId(DB.clases,cid); if(c && ocupacion(cid,a.id)>=num(c.cupo)){ toast(`Ya no hay lugar en ${claseTxt(c)}`,'bad'); return null; } }
-  if(elegidas.length || asigDe(a.id).some(s=>s.c.tipo===C.tipo)){
-    const antes=horarioAlumnoTxt(a.id,C.mes);
-    DB.asignaciones=DB.asignaciones.filter(s=>{ if(s.alumnoId!==a.id) return true; const c=byId(DB.clases,s.claseId); return !c || c.tipo!==C.tipo; });
-    elegidas.forEach(cid=>DB.asignaciones.push({id:uid('S'),alumnoId:a.id,claseId:cid,desde:hoy()}));
-    const despues=horarioAlumnoTxt(a.id,C.mes); if(antes!==despues) log('Horario alumno',`${a.nombre}: ${despues||'sin clases'}`);
-    if(elegidas.length){ a.diasSemana=elegidas.length; if(C.nivel) a.nivel=C.nivel; }
-  }
-  a.doble=!!C.doble; a.activo=true;
-  return a;
+
+/* ---------- 4) cambiar horario (sin cobrar) ---------- */
+function cobrarHorario(id){
+  const a=byId(DB.alumnos,id); if(!a) return;
+  const t=tipoAlumno(id)||'Grupo', ns=NIVELES_TIPO(t), as=asigDe(id).filter(s=>s.c.tipo===t);
+  const volverA=C&&C.modo==='mens'?{ids:C.ids.slice(),mes:C.mes}:null;
+  cobrarReset(); C.modo='horario'; C.hId=id; C.volverA=volverA;
+  C.hk={tipo:t,nivel:ns.length?((as[0]&&as[0].c.nivel)||(ns.includes(a.nivel)?a.nivel:ns[0])):'',sel:{},doble:!!a.doble};
+  syncHk(); go('cobrar');
+}
+function syncHk(){ const k=C.hk, ns=NIVELES_TIPO(k.tipo); k.sel={}; asigDe(C.hId).filter(s=>s.c.tipo===k.tipo&&(!ns.length||s.c.nivel===k.nivel)).forEach(s=>k.sel[s.c.dia]=s.c.id); }
+function pantallaHorario(){
+  const a=byId(DB.alumnos,C.hId);
+  return `<section class="card" style="max-width:980px"><div class="card-h"><h2>Horario de ${esc(a.nombre)}</h2></div>
+    <div class="tiny muted" style="margin:-6px 0 12px">Ahora: ${esc(horarioAlumnoTxt(a.id,mesActual())||'sin clases')}</div>
+    ${selectorClases(C.hk,null,a.id)}
+    <div class="row end" style="margin-top:16px"><button class="btn" onclick="cancelarHorario()">Cancelar</button><button class="btn pri" onclick="guardarHorario()">Guardar horario</button></div></section>`;
+}
+function cancelarHorario(){ const v=C.volverA; cobrarReset(); if(v){ C.modo='mens'; C.ids=v.ids; C.mes=v.mes; } renderView(); }
+function guardarHorario(){
+  const a=byId(DB.alumnos,C.hId); if(!asignarClases(a,C.hk)) return;
+  a.activo=true; commit(); toast('Horario guardado','ok'); cancelarHorario();
+}
+/* reemplaza las clases de ese tipo del alumno por las elegidas */
+function asignarClases(a,k){
+  const elegidas=Object.values(k.sel);
+  for(const cid of elegidas){ const c=byId(DB.clases,cid); if(c && ocupacion(cid,a.id)>=num(c.cupo)){ toast(`Ya no hay lugar en ${claseTxt(c)}`,'bad'); return false; } }
+  const antes=horarioAlumnoTxt(a.id,mesActual());
+  DB.asignaciones=DB.asignaciones.filter(s=>{ if(s.alumnoId!==a.id) return true; const c=byId(DB.clases,s.claseId); return !c || c.tipo!==k.tipo; });
+  elegidas.forEach(cid=>DB.asignaciones.push({id:uid('S'),alumnoId:a.id,claseId:cid,desde:hoy()}));
+  if(elegidas.length){ a.diasSemana=asigDe(a.id).length; if(k.nivel) a.nivel=k.nivel; }
+  a.doble=!!k.doble;
+  const despues=horarioAlumnoTxt(a.id,mesActual()); if(antes!==despues) log('Horario alumno',`${a.nombre}: ${despues||'sin clases'}`);
+  return true;
+}
+
+/* ---------- pago y recibo ---------- */
+function seccionPago(){
+  return `<section class="card"><h2 style="margin-bottom:12px">¿Cómo paga?</h2>
+    <div class="row" style="gap:8px">${METODOS.map(m=>`<button class="paybtn ${C.metodo===m?'on':''}" onclick="C.metodo='${m}';renderView()">${m}</button>`).join('')}
+    ${C.metodo==='Efectivo'?`<label class="row" style="gap:8px;font-weight:600;color:var(--ink2);margin-left:6px">Me dio <input class="in" style="width:120px" inputmode="decimal" value="${esc(C.recibido)}" oninput="C.recibido=this.value;paintCobro()"></label><b id="ccambio"></b>`:`<label class="row" style="gap:8px;font-weight:600;color:var(--ink2);margin-left:6px">Referencia <input class="in" style="width:160px" value="${esc(C.referencia)}" oninput="C.referencia=this.value"></label>`}</div></section>`;
+}
+function asideRecibo(){
+  const cs=cuentas(), tr=turnoAbierto(), total=sum(cs,c=>c.K.total);
+  const varios=cs.length>1;
+  const filas=cs.map((c,j)=>{
+    const key = C.modo==='nuevo'?`k${c.i}`:C.modo==='mens'?c.a.id:'o';
+    const lines=c.K.rows.map(r=>{
+      let ctrl='';
+      if(C.modo==='nuevo'){ if(r.k==='mens') ctrl=esAdmin()?`<input class="in sm precio" value="${r.precio}" onchange="C.kids[${c.i}].precioMens=this.value;renderView()">`:`<b>${money0(r.precio)}</b>`; else if(r.k==='anual') ctrl=`<b>${money0(r.precio)}</b>`; }
+      else if(C.modo==='mens'){ if(r.k==='mens') ctrl=esAdmin()?`<input class="in sm precio" value="${r.precio}" onchange="C.xm['${c.a.id}'].precio=this.value;renderView()">`:`<b>${money0(r.precio)}</b>`; else ctrl=`<b>${money0(r.precio)}</b>`; }
+      else ctrl=`<b>${money0(r.precio)}</b><a href="#" class="x" onclick="C.otros.splice(${r.idx},1);renderView();return false">×</a>`;
+      const chk = r.k==='anual' ? (C.modo==='nuevo'?`<input type="checkbox" checked onchange="C.kids[${c.i}].anual=false;renderView()">`:C.modo==='mens'?`<input type="checkbox" checked onchange="C.xm['${c.a.id}'].anual=false;renderView()">`:'<span style="width:17px"></span>')
+        : r.k==='mens'&&C.modo==='mens' ? `<input type="checkbox" checked onchange="C.xm['${c.a.id}'].mens=false;renderView()">` : '<span style="width:17px"></span>';
+      return `<label class="cl">${chk}<span>${esc(r.txt)}</span>${ctrl}</label>`;
+    }).join('');
+    const extra=[];
+    if(C.modo==='nuevo' && !c.K.rows.some(r=>r.k==='anual')) extra.push(`<label class="cl"><input type="checkbox" onchange="C.kids[${c.i}].anual=true;renderView()"><span>Inscripción anual</span><b>${money0(cfg('precioAnual'))}</b></label>`);
+    if(C.modo==='mens'){
+      const x=C.xm[c.a.id];
+      if(x.mens===false && asigDe(c.a.id).length) extra.push(`<label class="cl"><input type="checkbox" onchange="C.xm['${c.a.id}'].mens=true;renderView()"><span>Mensualidad ${mesNombre(C.mes).split(' ')[0].toLowerCase()}</span><b></b></label>`);
+      if(!x.anual) extra.push(`<label class="cl"><input type="checkbox" onchange="C.xm['${c.a.id}'].anual=true;renderView()"><span>Inscripción anual${c.K.debeAnual?'':' (ya vigente)'}</span><b>${money0(cfg('precioAnual'))}</b></label>`);
+      if(c.K.hermanos && descFamiliar()) extra.push(`<label class="cl" style="color:var(--ok)"><input type="checkbox" ${x.desc?'checked':''} onchange="C.xm['${c.a.id}'].desc=this.checked;renderView()"><span>${esc(descFamiliar().nombre)}</span><b>${c.K.descuento?'−'+money0(c.K.descuento):''}</b></label>`);
+      if(num(c.a.creditoPrueba)>0) extra.push(`<label class="cl" style="color:var(--ok)"><input type="checkbox" ${x.cred?'checked':''} onchange="C.xm['${c.a.id}'].cred=this.checked;renderView()"><span>Clase de prueba ya pagada</span><b>${c.K.credito?'−'+money0(c.K.credito):''}</b></label>`);
+      if(!asigDe(c.a.id).length) extra.push(`<div class="hint warn tiny">No tiene horario. <a href="#" onclick="cobrarHorario('${c.a.id}');return false">Acomodarlo</a></div>`);
+    } else if(C.modo==='nuevo' && c.K.descuento) extra.push(`<div class="cl" style="color:var(--ok)"><span style="width:17px"></span><span>${esc(c.K.descNombre)}</span><b>−${money0(c.K.descuento)}</b></div>`);
+    return `<div class="rc">${varios||C.modo!=='otro'?`<div class="rc-h"><b>${esc(c.nombre)||'<span class="faint">Sin nombre</span>'}</b>${varios?`<span>${money0(c.K.total)}</span>`:''}</div>`:''}${lines}${extra.join('')}${!c.K.rows.length&&!extra.length?'<div class="tiny faint">Elige días para calcular la mensualidad</div>':''}</div>`;
+  }).join('');
+  const puede=puedeCobrar(), apartar=C.modo==='nuevo';
+  return `<aside class="card recibo">
+    <div class="tiny" style="font-weight:600;color:var(--ink2);letter-spacing:.04em">${varios?`${cs.length} RECIBOS · UNO POR ALUMNO`:'RECIBO'}</div>
+    <div class="conceptos">${filas||'<div class="tiny faint">Aún no hay nada que cobrar</div>'}</div>
+    <div class="tot"><span>Total</span><span id="ctotal">${money0(total)}</span></div>
+    <button id="cbtn" class="btn ok lg block" style="margin-top:14px;font-size:17px;padding:15px" ${puede&&tr?'':'disabled'} onclick="confirmarCobro()">Cobrar ${money0(total)}</button>
+    ${apartar?`<button class="btn block" style="margin-top:8px" ${C.kids.some(k=>k.nombre.trim()&&Object.keys(k.sel).length)?'':'disabled'} onclick="soloApartar()">Solo apartar lugar (sin cobrar)</button>`:''}
+    ${!tr?`<div class="hint warn" style="margin-top:10px">La caja está cerrada. <a href="#" onclick="abrirTurnoModal();return false">Abrir caja</a> para cobrar.</div>`:''}
+  </aside>`;
+}
+function puedeCobrar(){
+  const cs=cuentas(); if(!cs.length) return false;
+  if(C.modo==='nuevo') return C.kids.every(k=>k.nombre.trim()) && cs.some(c=>c.K.rows.length);
+  if(C.modo==='mens') return cs.some(c=>c.K.rows.length);
+  if(C.modo==='otro') return (C.otroA||(C.otroNuevo&&C.otroNuevo.nombre.trim())) && C.otros.length>0;
+  return false;
+}
+VIEWS.cobrar_after = () => { paintCobro(); if(C&&(C.modo==='mens'&&!C.ids.length||C.modo==='otro'&&!C.otroA&&!C.otroNuevo)){ buscarCobro(); const q=$('#cq'); if(q&&!q.dataset.f){ q.dataset.f=1; q.focus(); q.setSelectionRange(q.value.length,q.value.length);} } };
+function paintCobro(){
+  if(!C||!C.modo) return;
+  const total=sum(cuentas(),c=>c.K.total), c=$('#ccambio');
+  if(c){ const d=num(C.recibido)-total; c.textContent=num(C.recibido)?(d<0?'Falta '+money0(-d):'Cambio: '+money(d)):''; c.style.color=d<0?'var(--bad)':'var(--ok)'; }
+  const b=$('#cbtn'); if(b) b.disabled=!(puedeCobrar()&&turnoAbierto());
+}
+
+/* ---------- guardar ---------- */
+function validarCupos(){ // dos hermanos no pueden ocupar el último lugar
+  const cuenta={}; C.kids.forEach(k=>Object.values(k.sel).forEach(cid=>cuenta[cid]=(cuenta[cid]||0)+1));
+  for(const [cid,n] of Object.entries(cuenta)){ const c=byId(DB.clases,cid); if(c && ocupacion(cid)+n>num(c.cupo)){ toast(`No alcanzan los lugares en ${claseTxt(c)}`,'bad'); return false; } }
+  return true;
+}
+function crearAlumnosNuevos(){
+  const fam=C.kids.length>1?(apellidos(C.kids[0].nombre)||C.fam.tutor.trim()):'';
+  for(const k of C.kids){ const dup=DB.alumnos.find(x=>x.nombre.trim().toLowerCase()===k.nombre.trim().toLowerCase()); if(dup && !confirm(`Ya existe “${dup.nombre}”. ¿Registrar otro alumno con el mismo nombre?`)) return null; }
+  return C.kids.map(k=>{
+    const a={id:uid('A'),nombre:k.nombre.trim(),fechaNac:k.fechaNac,tutor:C.fam.tutor.trim(),telefono:C.fam.telefono.trim(),familia:fam,nivel:k.nivel||'',diasSemana:0,doble:false,activo:true,alta:hoy(),vencAnual:'',creditoPrueba:0,notas:''};
+    DB.alumnos.push(a); log('Nuevo alumno',a.nombre); asignarClases(a,k); return a;
+  });
 }
 function soloApartar(){
-  const a=guardarAlumnoDeCobro(); if(!a) return;
-  commit(); toast(`Listo: ${nombreCorto(a.nombre)} quedó apartado (en lápiz). Debe pagar antes del día ${cfg('diaLimite')}.`,'ok');
+  if(!C.kids.every(k=>k.nombre.trim())){ toast('Escribe el nombre de cada alumno','bad'); return; }
+  if(!validarCupos()) return;
+  const as=crearAlumnosNuevos(); if(!as) return;
+  commit(); toast(`Listo: ${as.map(a=>nombreCorto(a.nombre)).join(', ')} ${as.length>1?'quedaron':'quedó'} apartado${as.length>1?'s':''} (en lápiz). Deben pagar antes del día ${cfg('diaLimite')}.`,'ok');
   cobrarReset(); renderView();
 }
 function confirmarCobro(){
   const tr=turnoAbierto(); if(!tr){ toast('Abre la caja primero','bad'); return; }
-  const K0=cConceptos(); if(!K0.rows.length){ toast('No hay nada que cobrar','bad'); return; }
-  if(C.metodo==='Efectivo' && num(C.recibido)>0 && num(C.recibido)<K0.total){ toast('Lo que te dio es menos que el total','bad'); return; }
-  const a=guardarAlumnoDeCobro(); if(!a) return;
-  C.alumnoId=a.id; const K=cConceptos();
-  const folio=tomarFolio('R');
-  const h=horarioAlumno(a.id,C.mes);
-  const horarioTxt=h.map(x=>`${DIAS[x.dia]} ${x.hora}-${x.fin} · ${x.clase} · ${x.maestro||'sin maestro'}`).join('; ');
-  const maestros=[...new Set(h.map(x=>x.maestro).filter(Boolean))].join(', ');
-  K.rows.forEach(r=>{
-    const it={folio,concepto:r.concepto,detalle:r.txt,alumnoId:a.id,mes:'',horario:'',maestro:'',tipo:'',diasSemana:'',doble:false,paqueteId:'',precio:r.precio};
-    if(r.k==='mens'){ Object.assign(it,{mes:C.mes,horario:horarioTxt,maestro:maestros,tipo:C.tipo,diasSemana:cDias(),doble:!!C.doble}); }
-    if(r.k==='anual'){ const base=(a.vencAnual&&a.vencAnual>hoy())?a.vencAnual:hoy(); const d=new Date(base+'T12:00'); d.setFullYear(d.getFullYear()+1); a.vencAnual=isoDate(d); it.detalle='Vigente hasta '+fechaBonita(a.vencAnual); }
-    if(r.idx!=null){ const o=C.otros[r.idx]; it.tipo=o.tipo||''; if(o.paqueteId){ it.paqueteId=o.paqueteId; if(o.cuenta) Object.assign(it,{mes:C.mes,horario:horarioTxt,maestro:maestros,diasSemana:cDias()}); }
-      if(o.concepto==='Clase de prueba' && cfg('descontarPrueba')) a.creditoPrueba=num(a.creditoPrueba)+num(o.precio); }
-    DB.reciboItems.push(it);
+  if(!puedeCobrar()){ toast('Falta información para cobrar','bad'); return; }
+  const total=sum(cuentas(),c=>c.K.total);
+  if(C.metodo==='Efectivo' && num(C.recibido)>0 && num(C.recibido)<total){ toast('Lo que te dio es menos que el total','bad'); return; }
+  let lista=[];  // [{a, K, kid}]
+  if(C.modo==='nuevo'){
+    if(!validarCupos()) return;
+    const her=C.kids.length>1, cs=C.kids.map(k=>conceptosKid(k,her));
+    const as=crearAlumnosNuevos(); if(!as) return;
+    lista=as.map((a,i)=>({a,K:cs[i],kid:C.kids[i]}));
+  } else if(C.modo==='mens'){
+    lista=C.ids.map(id=>byId(DB.alumnos,id)).filter(Boolean).map(a=>({a,K:conceptosMens(a)})).filter(x=>x.K.rows.length);
+  } else {
+    let a=C.otroA&&byId(DB.alumnos,C.otroA);
+    if(!a){ const n=C.otroNuevo; a={id:uid('A'),nombre:n.nombre.trim(),fechaNac:'',tutor:n.tutor.trim(),telefono:n.telefono.trim(),familia:'',nivel:'',diasSemana:0,doble:false,activo:true,alta:hoy(),vencAnual:'',creditoPrueba:0,notas:''}; DB.alumnos.push(a); log('Nuevo alumno',a.nombre); }
+    lista=[{a,K:conceptosOtro()}];
+  }
+  const folios=[];
+  lista.forEach(({a,K},j)=>{
+    const folio=tomarFolio('R'); folios.push(folio);
+    const h=horarioAlumno(a.id,C.mes);
+    const horarioTxt=h.map(x=>`${DIAS[x.dia]} ${x.hora}-${x.fin} · ${x.clase} · ${x.maestro||'sin maestro'}`).join('; ');
+    const maestros=[...new Set(h.map(x=>x.maestro).filter(Boolean))].join(', ');
+    K.rows.forEach(r=>{
+      const it={folio,concepto:r.concepto,detalle:r.txt,alumnoId:a.id,mes:'',horario:'',maestro:'',tipo:'',diasSemana:'',doble:false,paqueteId:'',precio:r.precio};
+      if(r.k==='mens') Object.assign(it,{mes:C.mes,horario:horarioTxt,maestro:maestros,tipo:tipoAlumno(a.id),diasSemana:asigDe(a.id).length,doble:!!a.doble});
+      if(r.k==='anual'){ const base=(a.vencAnual&&a.vencAnual>hoy())?a.vencAnual:hoy(); const d=new Date(base+'T12:00'); d.setFullYear(d.getFullYear()+1); a.vencAnual=isoDate(d); it.detalle='Vigente hasta '+fechaBonita(a.vencAnual); }
+      if(r.idx!=null){ const o=C.otros[r.idx]; it.tipo=o.tipo||''; if(o.paqueteId) it.paqueteId=o.paqueteId; if(o.concepto==='Clase de prueba' && cfg('descontarPrueba')) a.creditoPrueba=num(a.creditoPrueba)+num(o.precio); }
+      DB.reciboItems.push(it);
+    });
+    if(K.credito) a.creditoPrueba=Math.max(0,num(a.creditoPrueba)-K.credito);
+    a.activo=true;
+    DB.recibos.push({folio,fecha:hoy(),hora:ahora(),turnoId:tr.id,usuario:USER.nombre,alumnoId:a.id,alumno:a.nombre,subtotal:K.subtotal,descNombre:K.descNombre,descuento:K.descuento,credito:K.credito,total:K.total,metodo:C.metodo,recibido:C.metodo==='Efectivo'&&j===0?num(C.recibido):'',referencia:C.metodo!=='Efectivo'?C.referencia:'',estado:'Pagado',notas:lista.length>1?'Pago familiar: '+lista.map((x,i)=>i===j?null:x.a.nombre).filter(Boolean).join(', '):''});
+    log('Cobro',`${folio} ${a.nombre} ${money(K.total)} ${C.metodo}`);
   });
-  if(K.credito) a.creditoPrueba=Math.max(0,num(a.creditoPrueba)-K.credito);
-  DB.recibos.push({folio,fecha:hoy(),hora:ahora(),turnoId:tr.id,usuario:USER.nombre,alumnoId:a.id,alumno:a.nombre,subtotal:K.subtotal,descNombre:K.descNombre,descuento:K.descuento,credito:K.credito,total:K.total,metodo:C.metodo,recibido:C.metodo==='Efectivo'?num(C.recibido):'',referencia:C.metodo!=='Efectivo'?C.referencia:'',estado:'Pagado',notas:''});
-  log('Cobro',`${folio} ${a.nombre} ${money(K.total)} ${C.metodo}`);
   commit();
-  const cambio=num(C.recibido)-K.total;
+  const cambio=num(C.recibido)-total;
+  const metodo=C.metodo;
   cobrarReset(); renderView();
-  modalReciboListo(folio,cambio>0?cambio:0);
+  modalReciboListo(folios,cambio>0?cambio:0,metodo);
 }
 
 /* ============ ALUMNOS ============ */
@@ -1054,34 +1233,53 @@ function nuevoAlumnoGuardar(fromCobro){
   if(dup && !confirm('Ya existe un alumno con ese nombre. ¿Registrar otro de todos modos?')) return;
   const a={id:uid('A'),...f,doble:false,activo:true,alta:hoy(),vencAnual:'',creditoPrueba:0};
   DB.alumnos.push(a); log('Nuevo alumno',a.nombre); commit(); closeModal(); toast('Alumno registrado','ok');
-  if(fromCobro || UI.view==='cobrar' || UI.view==='inicio'){ if(!C) cobrarReset(); cobrarElegirAlumno(a.id,true); C.items=[]; go('cobrar'); } else renderView();
+  if(fromCobro || UI.view==='cobrar' || UI.view==='inicio'){ cobrarNuevo(a.id); } else renderView();
 }
-function acomodarEnHorario(id){ cobrarNuevo(id); }
+function acomodarEnHorario(id){ closeModal(); cobrarHorario(id); }
 function bajaAlumno(id){ const a=byId(DB.alumnos,id); if(!confirm(`¿Dar de baja a ${a.nombre}? Se libera su lugar en el grupo.`)) return; a.activo=false; quitarAsignaciones(a.id); log('Baja',a.nombre); commit(); closeModal(); renderView(); toast('Alumno dado de baja'); }
 function reactivarAlumno(id){ const a=byId(DB.alumnos,id); a.activo=true; log('Reactivar',a.nombre); commit(); alumnoModal(id); renderView(); }
 
+function claveFamilia(a){ const t=telLimpio(a.telefono); return t.length>=10?'t'+t.slice(-10):(a.familia?'f'+a.familia.trim().toLowerCase():'a'+a.id); }
+function familiasPendientes(mes){
+  const pend=DB.alumnos.filter(a=>a.activo && asigDe(a.id).length && !mesPagado(a.id,mes));
+  const g={}; pend.forEach(a=>{ const k=claveFamilia(a); (g[k]=g[k]||{clave:k,al:[]}).al.push(a); });
+  return Object.values(g).map(f=>{ const her=f.al.length>1||familiaDe(f.al[0]).length>1; f.total=sum(f.al,a=>{ const p=mensualidadDe(a,mes); return p-(her?descMonto(p):0); }); f.a=f.al.find(x=>x.telefono)||f.al[0]; f.vencido=f.al.some(a=>estadoAlumno(a,mes).k==='vencido'); f.env=DB.recordatorios.filter(r=>r.mes===mes&&r.clave===f.clave).slice(-1)[0]; return f; })
+    .sort((x,y)=>(!!x.env)-(!!y.env)||x.a.nombre.localeCompare(y.a.nombre));
+}
+function textoRecordatorio(f,mes){
+  const lim=num(cfg('diaLimite'))||5, [y,m]=mes.split('-').map(Number), fl=new Date(y,m-1,lim), h=new Date(); h.setHours(0,0,0,0);
+  const dif=Math.round((fl-h)/864e5), fecha=`${lim} de ${MESES[m-1].toLowerCase()}`;
+  const cuando=dif===1?`mañana, ${fecha},`:dif===0?`hoy, ${fecha},`:`el ${fecha}`;
+  const plantilla=dif<0?(cfg('msgVencido')||MSG_VENCIDO):(cfg('msgRecordatorio')||MSG_RECORDATORIO);
+  return plantilla.replace(/\{tutor\}/g,(f.a.tutor||'').split(' ')[0]||'').replace(/\{escuela\}/g,cfg('nombre')).replace(/\{cuando\}/g,cuando).replace(/\{fecha\}/g,fecha)
+    .replace(/\{mes\}/g,MESES[m-1].toLowerCase()).replace(/\{nombres\}/g,listaNombres(f.al.map(a=>a.nombre.split(' ')[0]))).replace(/\{total\}/g,money0(f.total)).replace(/Hola ,/,'Hola,');
+}
+const MSG_RECORDATORIO='Hola {tutor}, buen día 😊 Le escribimos de {escuela} para avisarle que {cuando} es el último día para pagar la mensualidad de {mes} de *{nombres}*. Total: *{total}*. Puede pagar en recepción en efectivo, tarjeta o transferencia. ¡Muchas gracias!';
+const MSG_VENCIDO='Hola {tutor}, buen día 😊 Le escribimos de {escuela}: todavía no tenemos registrado el pago de la mensualidad de {mes} de *{nombres}* ({total}). Si ya pagó, por favor ignore este mensaje. ¡Muchas gracias!';
+function mandarRecordatorio(clave,mes){
+  const f=familiasPendientes(mes).find(x=>x.clave===clave); if(!f||!f.a.telefono){ toast('No tiene WhatsApp registrado','bad'); return; }
+  window.open(waLink(f.a.telefono,textoRecordatorio(f,mes)),'_blank');
+  DB.recordatorios.push({id:uid('W'),mes,clave,fecha:hoy(),hora:ahora(),usuario:USER.nombre,alumnos:f.al.map(a=>a.nombre).join(', ')});
+  log('Recordatorio WhatsApp',f.al.map(a=>a.nombre).join(', ')); commit(); setTimeout(renderView,300);
+}
 function alumnosCobranza(){
   const mes=UI.cobMes||mesActual();
   const act=DB.alumnos.filter(a=>a.activo && (asigDe(a.id).length || mesPagado(a.id,mes)));
-  const rows=act.map(a=>({a,e:estadoAlumno(a,mes)}));
-  const pend=rows.filter(r=>r.e.k!=='pagado').sort((x,y)=>(x.e.k==='vencido'?0:1)-(y.e.k==='vencido'?0:1)||x.a.nombre.localeCompare(y.a.nombre));
-  const pag=rows.length-pend.length, ven=pend.filter(r=>r.e.k==='vencido').length;
-  const total=sum(pend,r=>{const t=tipoAlumno(r.a.id); return t?precioMensual(t,r.a.diasSemana||asigDe(r.a.id).length)*(r.a.doble?num(cfg('factorDoble')):1):0;});
-  return `<div class="row" style="margin-bottom:14px"><button class="btn sm" onclick="UI.cobMes=mesSumar('${mes}',-1);renderView()">‹</button><h2>${mesNombre(mes)}</h2><button class="btn sm" onclick="UI.cobMes=mesSumar('${mes}',1);renderView()">›</button><span class="spacer"></span>${ven?`<button class="btn bad" onclick="liberarVencidos('${mes}')">Liberar ${ven} lugar(es) vencido(s)</button>`:''}</div>
+  const fams=familiasPendientes(mes), nPend=sum(fams,f=>f.al.length);
+  const pag=act.length-nPend, ven=DB.alumnos.filter(a=>a.activo&&asigDe(a.id).length&&estadoAlumno(a,mes).k==='vencido').length;
+  const sinEnviar=fams.filter(f=>!f.env&&f.a.telefono).length;
+  return `<div class="row" style="margin-bottom:14px"><button class="btn sm" onclick="UI.cobMes=mesSumar('${mes}',-1);renderView()">‹</button><h2>${mesNombre(mes)}</h2><button class="btn sm" onclick="UI.cobMes=mesSumar('${mes}',1);renderView()">›</button><span class="spacer"></span><button class="btn" onclick="UI.tabs.config='negocio';go('config')">Editar mensaje</button>${ven?`<button class="btn bad" onclick="liberarVencidos('${mes}')">Liberar ${ven} lugar(es) vencido(s)</button>`:''}</div>
   <div class="grid g4" style="margin-bottom:16px">
-    <div class="card kpi"><div class="l">Pagados</div><div class="v" style="color:var(--ok)">${pag}</div><div class="s">de ${rows.length} con lugar</div></div>
-    <div class="card kpi"><div class="l">En lápiz</div><div class="v">${pend.length-ven}</div><div class="s">aún en plazo (día ${cfg('diaLimite')})</div></div>
-    <div class="card kpi"><div class="l">Vencidos</div><div class="v" style="color:var(--bad)">${ven}</div><div class="s">pasó el día límite</div></div>
-    <div class="card kpi"><div class="l">Por cobrar (aprox.)</div><div class="v">${money0(total)}</div><div class="s">precio de lista</div></div></div>
-  <div class="hint" style="margin-bottom:14px">Igual que en la hoja: <b>lápiz</b> = lugar apartado sin pagar · <b>pagado</b> = con pluma · después del día ${cfg('diaLimite')} los que no pagaron se pueden <b>liberar</b> (se borra su lugar).</div>
-  <div class="card">${pend.length?`<div class="tw"><table class="t"><thead><tr><th>Alumno</th><th>Horario</th><th>Teléfono</th><th>Estado</th><th></th></tr></thead><tbody>${pend.map(({a,e})=>{const h=horarioAlumno(a.id,mes);return `<tr><td><b>${esc(a.nombre)}</b><div class="tiny muted">${esc(a.tutor||'')}</div></td><td class="tiny">${h.map(x=>DIAS[x.dia]+' '+hora12(x.hora)).join(', ')}</td><td>${esc(a.telefono||'—')}</td><td><span class="pill ${e.cls}">${e.txt}</span></td>
-    <td class="r" style="white-space:nowrap">${a.telefono?`<button class="btn sm" title="Recordatorio por WhatsApp" onclick="recordatorio('${a.id}','${mes}')">${ico('wa')} Recordar</button> `:''}<button class="btn sm pri" onclick="cobrarNuevo('${a.id}');C.mes='${mes}';renderView()">Cobrar</button> <button class="btn sm bad" onclick="liberarAlumno('${a.id}')">Liberar</button></td></tr>`}).join('')}</tbody></table></div>`:`<div class="empty">¡Todos pagaron ${mesNombre(mes)}!</div>`}</div>`;
+    <div class="card kpi"><div class="l">Pagados</div><div class="v" style="color:var(--ok)">${pag}</div><div class="s">de ${act.length} con lugar</div></div>
+    <div class="card kpi"><div class="l">Sin pagar</div><div class="v">${nPend}</div><div class="s">${fams.length} familia${fams.length===1?'':'s'}</div></div>
+    <div class="card kpi"><div class="l">Recordatorios</div><div class="v">${fams.length-sinEnviar}<span class="muted" style="font-size:18px"> / ${fams.length}</span></div><div class="s">ya enviados</div></div>
+    <div class="card kpi"><div class="l">Por cobrar (aprox.)</div><div class="v">${money0(sum(fams,'total'))}</div><div class="s">precio de lista</div></div></div>
+  <div class="hint" style="margin-bottom:14px">Un mensaje por familia: si varios hermanos deben, al papá le llega uno solo. Al tocar <b>WhatsApp</b> se abre el chat con el mensaje escrito; solo dale enviar. Después del día ${cfg('diaLimite')} el mensaje cambia a “todavía no tenemos registrado su pago”.</div>
+  <div class="card">${fams.length?`<div class="tw"><table class="t"><thead><tr><th>Familia</th><th>Teléfono</th><th class="r">Total</th><th>Recordatorio</th><th></th></tr></thead><tbody>${fams.map(f=>`<tr><td>${f.al.map(a=>{const e=estadoAlumno(a,mes);return `<div><b>${esc(a.nombre)}</b> <span class="pill ${e.cls}" style="font-size:11px">${e.txt}</span></div>`}).join('')}<div class="tiny muted">${esc(f.a.tutor||'')}</div></td><td>${esc(f.a.telefono||'—')}</td><td class="r num">${money0(f.total)}</td>
+    <td>${f.env?`<span class="pill ok">✓ Enviado ${f.env.fecha===hoy()?'hoy':fechaBonita(f.env.fecha)}</span>`:'<span class="muted tiny">Pendiente</span>'}</td>
+    <td class="r" style="white-space:nowrap">${f.a.telefono?`<button class="btn sm ${f.env?'':'ok'}" onclick="mandarRecordatorio('${f.clave}','${mes}')">${ico('wa')} ${f.env?'Otra vez':'WhatsApp'}</button> `:''}<button class="btn sm pri" onclick="cobrarNuevo('${f.al[0].id}');C.mes='${mes}';renderView()">Cobrar</button> ${f.al.length===1?`<button class="btn sm bad" onclick="liberarAlumno('${f.al[0].id}')">Liberar</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:`<div class="empty">¡Todos pagaron ${mesNombre(mes)}!</div>`}</div>`;
 }
-function recordatorio(id,mes){
-  const a=byId(DB.alumnos,id), h=horarioAlumno(id,mes);
-  const msg=`Hola${a.tutor?' '+a.tutor.split(' ')[0]:''}, le saludamos de ${cfg('nombre')}. Le recordamos que la mensualidad de *${a.nombre}* correspondiente a ${mesNombre(mes)} vence el día ${cfg('diaLimite')}${h.length?` (${h.map(x=>DIAS[x.dia]+' '+hora12(x.hora)).join(', ')})`:''}. Si no se cubre, su lugar podría liberarse. ¡Gracias!`;
-  window.open(waLink(a.telefono,msg),'_blank'); log('Recordatorio WhatsApp',a.nombre); commit();
-}
+function recordatorio(id,mes){ const a=byId(DB.alumnos,id); if(a) mandarRecordatorio(claveFamilia(a),mes); }
 function liberarAlumno(id){ const a=byId(DB.alumnos,id); if(!confirm(`¿Liberar el lugar de ${a.nombre}? (Se da de baja; se reactiva al volver a cobrarle.)`)) return; quitarAsignaciones(a.id); a.activo=false; log('Liberar lugar',a.nombre); commit(); renderView(); }
 function liberarVencidos(mes){
   const list=DB.alumnos.filter(a=>a.activo&&estadoAlumno(a,mes).k==='vencido');
@@ -1615,7 +1813,7 @@ function cerrarTurno(){
   const tr=turnoAbierto(), R=resumenTurno(tr.id);
   if(val('ct_caja')===''){ toast('Escribe el efectivo contado (pon 0 si no hay)','bad'); return; }
   const cont=num(val('ct_caja'));
-  Object.assign(tr,{estado:'Cerrado',cierre:ahora(),cerro:USER.nombre,esperadoInsc:R.esperado,contadoInsc:cont,difInsc:Math.round((cont-R.esperado)*100)/100,esperadoTienda:'',contadoTienda:'',difTienda:'',notas:val('ct_notas')});
+  Object.assign(tr,{estado:'Cerrado',cierre:ahora(),cerro:USER.nombre,vendido:R.totalInsc+R.totalTienda,esperadoInsc:R.esperado,contadoInsc:cont,difInsc:Math.round((cont-R.esperado)*100)/100,esperadoTienda:'',contadoTienda:'',difTienda:'',notas:val('ct_notas')});
   log('Cerrar caja',`Contado ${money(cont)} · ${difTxt(tr.difInsc)} ${money(Math.abs(tr.difInsc))}`); commit();
   const d=num(tr.difInsc);
   openModal('Caja cerrada',`<div style="text-align:center"><div class="muted">Vendido en el turno</div><div style="font-size:34px;font-weight:700;letter-spacing:-.02em">${money(R.totalInsc+R.totalTienda)}</div>
@@ -1833,12 +2031,16 @@ function cfgNegocio(){
     <label class="f full">Niveles (separados por coma)<input id="c_niv" class="in" value="${esc(c.niveles)}"></label>
     <label class="f">Siguiente folio de recibo<input id="c_fol" class="in" type="number" value="${c.folioRecibo}"></label>
     <label class="f">Siguiente folio tiendita<input id="c_folt" class="in" type="number" value="${c.folioTienda}"></label></div></div></div>
+  <div class="card" style="margin-top:16px"><h3 style="margin-bottom:4px">Mensajes de WhatsApp para cobranza</h3><p class="tiny muted" style="margin-top:0">Se llenan solos: {tutor} nombre del papá · {nombres} los hermanos · {mes} · {cuando} “mañana, 5 de enero,” · {total} · {escuela}. Déjalos vacíos para usar el mensaje de siempre.</p>
+    <label class="f">Antes del día de pago<textarea id="c_msg1" class="in" rows="3" placeholder="${esc(MSG_RECORDATORIO)}">${esc(c.msgRecordatorio||'')}</textarea></label>
+    <label class="f" style="margin-top:10px">Después del día de pago<textarea id="c_msg2" class="in" rows="3" placeholder="${esc(MSG_VENCIDO)}">${esc(c.msgVencido||'')}</textarea></label>
+    <label class="f" style="margin-top:10px;max-width:280px">Avisar en la tiendita cuando queden<input id="c_stock" class="in" type="number" min="0" value="${num(c.avisoStock)||5}"></label></div>
   <div class="row end" style="margin-top:14px"><button class="btn pri lg" onclick="guardarNegocio()">${ico('save')} Guardar cambios</button></div>`;
 }
 function subirLogo(inp){ const f=inp.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ const im=new Image(); im.onload=()=>{ const s=Math.min(1,300/Math.max(im.width,im.height)); const cv=document.createElement('canvas'); cv.width=Math.round(im.width*s); cv.height=Math.round(im.height*s); const cx=cv.getContext('2d'); cx.fillStyle='#fff'; cx.fillRect(0,0,cv.width,cv.height); cx.drawImage(im,0,0,cv.width,cv.height); DB.config.logo=cv.toDataURL('image/jpeg',0.85); commit(); renderAll(); toast('Logo actualizado','ok'); }; im.src=r.result; }; r.readAsDataURL(f); }
 function guardarNegocio(){
   if(num(val('c_fol'))!==num(cfg('folioRecibo'))||num(val('c_folt'))!==num(cfg('folioTienda'))) nubeReiniciarFolios();
-  Object.assign(DB.config,{nombre:val('c_nombre').trim()||'Escuela de Natación',direccion:val('c_dir'),telefono:val('c_tel'),redes:val('c_redes'),waDueno:telLimpio(val('c_wad')),leyenda:val('c_ley'),diaLimite:Math.min(28,Math.max(1,num(val('c_lim'))||5)),fondoDefault:num(val('c_fondo')),niveles:val('c_niv'),folioRecibo:Math.max(1,num(val('c_fol'))),folioTienda:Math.max(1,num(val('c_folt')))});
+  Object.assign(DB.config,{nombre:val('c_nombre').trim()||'Escuela de Natación',direccion:val('c_dir'),telefono:val('c_tel'),redes:val('c_redes'),waDueno:telLimpio(val('c_wad')),msgRecordatorio:val('c_msg1').trim(),msgVencido:val('c_msg2').trim(),avisoStock:Math.max(0,num(val('c_stock'))),leyenda:val('c_ley'),diaLimite:Math.min(28,Math.max(1,num(val('c_lim'))||5)),fondoDefault:num(val('c_fondo')),niveles:val('c_niv'),folioRecibo:Math.max(1,num(val('c_fol'))),folioTienda:Math.max(1,num(val('c_folt')))});
   log('Configuración','Negocio y reglas'); commit(); renderAll(); toast('Guardado','ok');
 }
 function cfgPrecios(){

@@ -230,6 +230,7 @@ function sesionTerminada() {
 async function salir() {
   if (NUBE.out.size && navigator.onLine) await nubeEnviar();
   if (NUBE.out.size && !confirm(`Hay ${NUBE.out.size} cambio(s) sin subir porque no hay internet. Se subirán cuando alguien vuelva a entrar en este dispositivo.\n\n¿Cerrar sesión?`)) return;
+  await quitarPush();
   try { if (navigator.onLine) await nubeApi('salir'); } catch (e) { }
   localStorage.removeItem(CLAVE('sesion')); NUBE.token = ''; USER = null; closeModal();
   document.getElementById('toasts').innerHTML = ''; renderAll();
@@ -310,8 +311,9 @@ async function iniciarSesion(r, nueva) {
   await cargaCompleta();
   const u = byId(DB.usuarios, USER.id); if (u) USER = { ...u };
   guardarSesion(); guardarLocal(true);
-  UI.view = 'inicio'; renderAll(); arrancarCiclo();
+  UI.view = 'inicio'; renderAll(); arrancarCiclo(); abrirDesdeHash();
   nubeEnviar(); rellenarFolios();
+  if (pushConfigurado() && pushSoportado() && Notification.permission === 'granted') activarPush(true);
   const n = generarGastosFijos(); if (n) { commit(); toast(`Se registraron ${n} gasto(s) fijo(s) del mes`, 'ok'); }
   if (nueva) toast('¡Listo! Sigue los primeros pasos en Inicio.', 'ok');
 }
@@ -353,7 +355,7 @@ function cargarExcelJS() {
 
 /* ---------------- arranque ---------------- */
 async function arrancar() {
-  NUBE.url = (localStorage.getItem('fl_api') || window.FLAUNDER_API || '').trim();
+  NUBE.url = (localStorage.getItem('fl_api') || self.FLAUNDER_API || '').trim();
   const hay = await cargarLocalNube();
   if (!hay) DB = datosVacios();
   const ses = leerSesion();
@@ -361,9 +363,102 @@ async function arrancar() {
     NUBE.token = ses.token; USER = byId(DB.usuarios, ses.user.id) ? { ...byId(DB.usuarios, ses.user.id) } : ses.user;
     if (!USER.activo && USER.activo !== undefined) { sesionTerminada(); return; }
     if (!hay) { $('#app').innerHTML = `<div class="login"><div class="lcard" style="text-align:center"><div class="spin"></div><p class="muted">Cargando los datos de la escuela…</p></div></div>`; await cargaCompleta(); guardarLocal(true); }
-    renderAll(); arrancarCiclo();
+    renderAll(); arrancarCiclo(); abrirDesdeHash();
     nubeSincronizar();
+    if (pushConfigurado() && pushSoportado() && Notification.permission === 'granted' && pushLocal()) activarPush(true);
   } else renderAll();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
 }
 window.addEventListener('DOMContentLoaded', arrancar);
+
+/* =====================================================================
+   Notificaciones push (Firebase Cloud Messaging)
+   ===================================================================== */
+const FB_VER = '10.12.2';
+const PUSH_CATS = [
+  { k: 'pago', t: 'Día de pago', d: 'Un día antes y un día después del día límite: cuántos no han pagado.', r: 'ambos' },
+  { k: 'caja', t: 'Cerrar la caja', d: 'A la 1:00 pm y a las 7:00 pm, de lunes a viernes, si la caja sigue abierta.', r: 'ambos' },
+  { k: 'tienda', t: 'Tiendita', d: 'Cuando quedan pocas piezas de un producto o se acaba.', r: 'ambos' },
+  { k: 'anual', t: 'Inscripciones por vencer', d: 'Los lunes: a quién se le vence la inscripción anual esa semana.', r: 'ambos' },
+  { k: 'movcaja', t: 'Movimientos de caja', d: 'Quién abrió o cerró la caja, cuánto se vendió, faltantes y salidas de dinero.', r: 'admin' },
+  { k: 'cancelados', t: 'Recibos cancelados', d: 'Cuando se cancela un recibo, quién y por qué.', r: 'admin' },
+  { k: 'nomina', t: 'Nómina', d: 'El 15 y el último día del mes.', r: 'admin' },
+  { k: 'informe', t: 'Informe del mes', d: 'El primer día hábil de cada mes.', r: 'admin' },
+  { k: 'seguridad', t: 'Seguridad', d: 'Cuando alguien entra desde un dispositivo nuevo.', r: 'admin' },
+];
+const esIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+const esInstalada = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+function pushConfigurado() { return !!(self.FIREBASE && self.FIREBASE.apiKey && self.VAPID_KEY); }
+function pushSoportado() { return 'serviceWorker' in navigator && 'Notification' in window && 'PushManager' in window; }
+function pushLocal() { try { return JSON.parse(localStorage.getItem(CLAVE('push')) || 'null'); } catch (e) { return null; } }
+function catsDeRol() { return PUSH_CATS.filter(c => c.r === 'ambos' || esAdmin()); }
+function pushActivo() { const p = pushLocal(); return !!(p && p.token && p.user === (USER && USER.id) && Notification.permission === 'granted'); }
+function cargarScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('No se pudo cargar ' + src)); document.head.appendChild(s); }); }
+async function iniciarFirebase() {
+  if (!window.firebase) { await cargarScript(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-app-compat.js`); await cargarScript(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-messaging-compat.js`); }
+  if (!firebase.apps.length) firebase.initializeApp(self.FIREBASE);
+  return firebase.messaging();
+}
+async function activarPush(silencioso) {
+  try {
+    if (!pushConfigurado()) { if (!silencioso) toast('Falta configurar Firebase en js/config.js', 'bad'); return false; }
+    if (!pushSoportado()) { if (!silencioso) toast(esIOS() && !esInstalada() ? 'En iPhone y iPad primero instala la app en la pantalla de inicio' : 'Este navegador no permite notificaciones', 'bad'); return false; }
+    const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+    if (perm !== 'granted') { if (!silencioso) toast('No se dieron permisos de notificaciones. Se activan desde los ajustes del navegador.', 'bad'); return false; }
+    const msg = await iniciarFirebase();
+    const reg = await navigator.serviceWorker.ready;
+    const token = await msg.getToken({ vapidKey: self.VAPID_KEY, serviceWorkerRegistration: reg });
+    if (!token) throw new Error('No se obtuvo el token');
+    const prev = pushLocal(), prefs = (prev && prev.user === USER.id && prev.prefs) || {};
+    if (!prev || prev.token !== token || prev.user !== USER.id || !silencioso) {
+      await nubeApi('pushRegistrar', { pushToken: token, prefs, url: location.origin + location.pathname.replace(/index\.html$/, '') });
+    }
+    localStorage.setItem(CLAVE('push'), JSON.stringify({ token, prefs, user: USER.id }));
+    escucharPush(msg);
+    if (!silencioso) toast('Notificaciones activadas', 'ok');
+    return true;
+  } catch (e) { console.error(e); if (!silencioso) toast('No se pudieron activar: ' + e.message, 'bad'); return false; }
+}
+function escucharPush(msg) {
+  if (escucharPush.ok) return; escucharPush.ok = true;
+  msg.onMessage(p => { const n = p.notification || {}; toast((n.title || '') + (n.body ? ' · ' + n.body : '')); nubeBajar(); });
+}
+async function quitarPush() {
+  const p = pushLocal(); if (!p) return;
+  try { if (navigator.onLine) await nubeApi('pushQuitar', { pushToken: p.token }); } catch (e) { }
+  localStorage.removeItem(CLAVE('push'));
+}
+async function guardarPrefsPush() {
+  const p = pushLocal(); if (!p) return;
+  p.prefs = {}; catsDeRol().forEach(c => { const el = document.getElementById('pn_' + c.k); if (el && !el.checked) p.prefs[c.k] = false; });
+  localStorage.setItem(CLAVE('push'), JSON.stringify(p));
+  try { await nubeApi('pushRegistrar', { pushToken: p.token, prefs: p.prefs, url: location.origin + location.pathname.replace(/index\.html$/, '') }); toast('Guardado', 'ok'); }
+  catch (e) { toast(e.message, 'bad'); }
+}
+function notifModal() {
+  let estado = '', boton = '';
+  if (!pushConfigurado()) estado = `<div class="hint warn">Las notificaciones todavía no están configuradas (falta conectar Firebase).</div>`;
+  else if (esIOS() && !esInstalada()) estado = `<div class="hint warn">En iPhone y iPad las notificaciones solo funcionan con la app instalada: en Safari toca <b>Compartir → Agregar a pantalla de inicio</b> y ábrela desde el ícono.</div>`;
+  else if (!pushSoportado()) estado = `<div class="hint warn">Este navegador no permite notificaciones. Usa Chrome, Edge o Safari actualizado.</div>`;
+  else if (Notification.permission === 'denied') estado = `<div class="hint bad">Las notificaciones están bloqueadas para esta página. Actívalas en los ajustes del navegador (el candado junto a la dirección).</div>`;
+  else if (!pushActivo()) { estado = `<div class="hint">Recibe avisos en este dispositivo aunque la app esté cerrada.</div>`; boton = `<button class="btn pri lg block" style="margin-top:12px" onclick="activarPush().then(ok=>ok&&notifModal())">Activar notificaciones</button>`; }
+  else estado = `<div class="hint ok">Activadas en este dispositivo.</div>`;
+  const p = pushLocal(), prefs = (p && p.prefs) || {};
+  const lista = pushActivo() ? `<h3 style="margin:16px 0 6px">¿Qué avisos quieres?</h3><div class="menu-list">${catsDeRol().map(c => `<label class="nt"><span><b>${c.t}</b><small>${c.d}</small></span><input type="checkbox" class="sw-ios" id="pn_${c.k}" ${prefs[c.k] === false ? '' : 'checked'} onchange="guardarPrefsPush()"></label>`).join('')}</div>
+    <p class="tiny muted">Los avisos por horario no se mandan en sábado ni domingo.</p>` : '';
+  openModal('Notificaciones', estado + boton + lista, pushActivo() ? `<button class="btn" onclick="nubeApi('pushProbar').then(()=>toast('Te mandamos una de prueba','ok')).catch(e=>toast(e.message,'bad'))">Mandar una de prueba</button><button class="btn pri" onclick="closeModal()">Listo</button>` : `<button class="btn" onclick="closeModal()">Cerrar</button>`);
+}
+function tarjetaPush() {
+  if (!pushConfigurado() || pushActivo() || localStorage.getItem(CLAVE('push_no'))) return '';
+  if (pushSoportado() && Notification.permission === 'denied') return '';
+  return `<div class="card" style="margin-bottom:16px"><div class="row"><div style="flex:1;min-width:220px"><h3>Activa las notificaciones</h3><div class="muted">${esAdmin() ? 'Te avisamos cuando abran o cierren la caja, si falta dinero, el día de pago y más.' : 'Te avisamos el día de pago, cuando hay que cerrar la caja y cuando se acaba algo de la tiendita.'}</div></div><button class="btn ghost" onclick="localStorage.setItem(CLAVE('push_no'),'1');renderView()">Ahora no</button><button class="btn pri" onclick="${pushSoportado() ? 'activarPush().then(()=>renderView())' : 'notifModal()'}">Activar</button></div></div>`;
+}
+/* abre la pantalla que manda la notificación (#cobranza, #caja…) */
+function abrirDesdeHash() {
+  const h = location.hash.slice(1); if (!h || !USER) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  const rutas = { cobranza: () => { UI.tabs.alumnos = 'cobranza'; go('alumnos'); }, caja: () => go('caja'), tienda: () => { UI.tabs.tienda = 'inv'; go('tienda'); },
+    anual: () => { UI.alFiltro = 'anual'; go('alumnos'); }, nomina: () => go('nomina'), reportes: () => go('reportes'), usuarios: () => { UI.tabs.config = 'usuarios'; go('config'); } };
+  if (rutas[h]) rutas[h]();
+}
+window.addEventListener('hashchange', abrirDesdeHash);
