@@ -328,6 +328,7 @@ async function iniciarSesion(r, nueva) {
   UI.view = 'inicio'; renderAll(); arrancarCiclo(); abrirDesdeHash();
   nubeEnviar(); rellenarFolios();
   if (pushConfigurado() && pushSoportado() && Notification.permission === 'granted') activarPush(true);
+  else pedirPushInicio();
   const n = generarGastosFijos(); if (n) { commit(); toast(`Se registraron ${n} gasto(s) fijo(s) del mes`, 'ok'); }
   if (nueva) toast('¡Listo! Sigue los primeros pasos en Inicio.', 'ok');
 }
@@ -381,6 +382,7 @@ async function arrancar() {
     renderAll(); arrancarCiclo(); abrirDesdeHash();
     nubeSincronizar();
     if (pushConfigurado() && pushSoportado() && Notification.permission === 'granted' && pushLocal()) activarPush(true);
+    else pedirPushInicio();
   } else renderAll();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => { });
 }
@@ -472,6 +474,23 @@ function notifModal() {
   const lista = pushActivo() ? `<h3 style="margin:16px 0 6px">¿Qué avisos quieres?</h3><div class="menu-list">${catsDeRol().map(c => `<label class="nt"><span><b>${c.t}</b><small>${c.d}</small></span><input type="checkbox" class="sw-ios" id="pn_${c.k}" ${prefs[c.k] === false ? '' : 'checked'} onchange="guardarPrefsPush()"></label>`).join('')}</div>
     <p class="tiny muted">Los avisos por horario no se mandan en sábado ni domingo.</p>` : '';
   openModal('Notificaciones', estado + boton + lista, pushActivo() ? `<button class="btn" onclick="nubeApi('pushProbar').then(()=>toast('Te mandamos una de prueba','ok')).catch(e=>toast(e.message,'bad'))">Mandar una de prueba</button><button class="btn pri" onclick="closeModal()">Listo</button>` : `<button class="btn" onclick="closeModal()">Cerrar</button>`);
+}
+/* la primera vez que alguien entra en este dispositivo, le pide activar las notificaciones */
+function pedirPushInicio() {
+  setTimeout(() => {
+    if (!USER || !pushConfigurado() || pushActivo() || document.getElementById('modal')) return;
+    const k = CLAVE('push_pedido_' + USER.id);
+    if (localStorage.getItem(k)) return;
+    if (pushSoportado() && Notification.permission === 'denied') return;
+    localStorage.setItem(k, '1');
+    const txt = esAdmin() ? 'Te avisamos cuando abran o cierren la caja, si falta dinero, el día de pago y más.' : 'Te avisamos el día de pago, cuando hay que cerrar la caja y cuando se acaba algo de la tiendita.';
+    if (!pushSoportado()) {
+      openModal('Activa las notificaciones', `<p>${txt}</p>` + (esIOS() && !esInstalada() ? `<div class="hint warn">En iPhone y iPad primero instala la app: en Safari toca <b>Compartir → Agregar a pantalla de inicio</b> y ábrela desde el ícono. Ahí te las volvemos a pedir.</div>` : `<div class="hint warn">Este navegador no permite notificaciones. Usa Chrome, Edge o Safari actualizado.</div>`), `<button class="btn pri" onclick="closeModal()">Entendido</button>`);
+      return;
+    }
+    openModal('¿Activamos las notificaciones?', `<p>${txt}</p><p class="muted">Te van a llegar aunque tengas la app cerrada. Las puedes apagar cuando quieras desde tu menú → Notificaciones.</p>`,
+      `<button class="btn ghost" onclick="closeModal()">Ahora no</button><button class="btn pri" onclick="closeModal();activarPush().then(()=>renderView())">Activar</button>`);
+  }, 1200);
 }
 function tarjetaPush() {
   if (!pushConfigurado() || pushActivo() || localStorage.getItem(CLAVE('push_no'))) return '';
