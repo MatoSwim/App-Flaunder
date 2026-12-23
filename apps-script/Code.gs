@@ -16,7 +16,9 @@
 var VERSION = 1;
 var TEC = 5;            // columnas técnicas: _id, _upd, _j1, _j2, _j3
 var CHUNK = 45000;      // caracteres por celda técnica
-var SESION_DIAS = 90;
+var SESION_DIAS = 90;      // una sesión dura como máximo 90 días
+var INACTIVA_DIAS = 15;    // y se cierra sola si no se usa en 15 días
+var SOLO_ADMIN = ['nomina', 'personal', 'suplencias'];   // recepción no recibe estos datos
 var MARCA = '~';        // evita que Sheets convierta los datos técnicos en números o fórmulas
 
 /* ================= entrada ================= */
@@ -40,7 +42,8 @@ var ACCIONES = {
   estado: estado_, crearAdmin: crearAdmin_, login: login_, salir: salir_,
   pull: pull_, push: push_, abrirTurno: abrirTurno_, folios: folios_,
   acceso: acceso_, cambiarPass: cambiarPass_, ping: function () { return { ok: true, now: Date.now() }; },
-  pushRegistrar: pushRegistrar_, pushQuitar: pushQuitar_, pushProbar: pushProbar_
+  pushRegistrar: pushRegistrar_, pushQuitar: pushQuitar_, pushProbar: pushProbar_,
+  sesiones: sesiones_, cerrarSesiones: cerrarSesiones_
 };
 
 /* ================= utilidades ================= */
@@ -174,11 +177,13 @@ function usuarioDe_(token) {
   if (!token) throw new Error('SESION');
   var cache = CacheService.getScriptCache(), c = cache.get('s_' + token);
   if (c) return JSON.parse(c);
-  var sh = hojaOculta_('_sesiones', ['token', 'usuarioId', 'creado', 'dispositivo']);
-  var rows = filas_(sh), ses = null;
-  for (var i = 0; i < rows.length; i++) if (um_(rows[i][0]) === token) { ses = rows[i]; break; }
+  var sh = hojaSesiones_();
+  var rows = filas_(sh), ses = null, fila = -1;
+  for (var i = 0; i < rows.length; i++) if (um_(rows[i][0]) === token) { ses = rows[i]; fila = i; break; }
   if (!ses) throw new Error('SESION');
-  if (Date.now() - Number(ses[2]) > SESION_DIAS * 864e5) throw new Error('SESION');
+  var visto = Number(ses[4]) || Number(ses[2]);
+  if (Date.now() - Number(ses[2]) > SESION_DIAS * 864e5 || Date.now() - visto > INACTIVA_DIAS * 864e5) { sh.deleteRow(fila + 2); throw new Error('SESION'); }
+  if (Date.now() - visto > 3600e3) sh.getRange(fila + 2, 5).setValue(Date.now());
   var u = usuarioPorId_(um_(ses[1]));
   if (!u || !u.activo) throw new Error('SESION');
   var info = { id: u.id, nombre: u.nombre, rol: u.rol, usuario: u.usuario };
@@ -192,27 +197,51 @@ function usuarioPorId_(id) {
 }
 function nuevaSesion_(u, dispositivo) {
   var token = Utilities.getUuid() + Utilities.getUuid().slice(0, 8);
-  var sh = hojaOculta_('_sesiones', ['token', 'usuarioId', 'creado', 'dispositivo']);
-  sh.appendRow([mk_(token), mk_(u.id), Date.now(), String(dispositivo || '').slice(0, 80)]);
+  var sh = hojaSesiones_();
+  sh.appendRow([mk_(token), mk_(u.id), Date.now(), String(dispositivo || '').slice(0, 80), Date.now()]);
   return token;
 }
-function borrarSesiones_(userId) {
-  var sh = hojaOculta_('_sesiones', ['token', 'usuarioId', 'creado', 'dispositivo']);
+function hojaSesiones_() { return hojaOculta_('_sesiones', ['token', 'usuarioId', 'creado', 'dispositivo', 'visto']); }
+function borrarSesiones_(userId, filtro) {
+  var sh = hojaSesiones_(), cache = CacheService.getScriptCache();
   var rows = filas_(sh);
-  for (var i = rows.length - 1; i >= 0; i--) if (um_(rows[i][1]) === userId) sh.deleteRow(i + 2);
+  for (var i = rows.length - 1; i >= 0; i--) if ((userId && um_(rows[i][1]) === userId) || (filtro && filtro(rows[i]))) { cache.remove('s_' + um_(rows[i][0])); sh.deleteRow(i + 2); }
+}
+function sid_(token) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, 'sid|' + token, Utilities.Charset.UTF_8).slice(0, 6).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
+/* el administrador ve y cierra sesiones abiertas */
+function sesiones_(req) {
+  var u = usuarioDe_(req.token); if (u.rol !== 'Administrador') throw new Error('Solo el administrador puede ver esto');
+  var us = {}; leerCol_('usuarios').forEach(function (r) { if (r.d) us[r.id] = r.d.nombre; });
+  var lista = filas_(hojaSesiones_()).map(function (r) {
+    var t = um_(r[0]); return { sid: sid_(t), userId: um_(r[1]), nombre: us[um_(r[1])] || '', dispositivo: String(r[3] || ''), creado: Number(r[2]) || 0, visto: Number(r[4]) || Number(r[2]) || 0, tuya: t === req.token };
+  });
+  return { ok: true, sesiones: lista };
+}
+function cerrarSesiones_(req) {
+  var u = usuarioDe_(req.token); if (u.rol !== 'Administrador') throw new Error('Solo el administrador puede hacer esto');
+  var sids = req.sids || [];
+  lock_(function () { borrarSesiones_(req.userId || null, sids.length ? function (r) { return sids.indexOf(sid_(um_(r[0]))) >= 0 && um_(r[0]) !== req.token; } : null); });
+  return { ok: true };
+}
+function passValida_(p) {
+  if (String(p).length < 8) throw new Error('La contraseña debe tener al menos 8 caracteres');
+  if (/^\d+$/.test(p)) throw new Error('La contraseña no puede ser solo números: combina letras y números');
 }
 function authRows_() { return filas_(hojaOculta_('_auth', ['usuarioId', 'usuario', 'salt', 'hash'])); }
 
 /* ================= acciones ================= */
 function estado_() {
-  return { ok: true, version: VERSION, hayUsuarios: authRows_().length > 0, now: Date.now() };
+  var c = {}; try { c = cfgMap_(); } catch (e) { }
+  return { ok: true, version: VERSION, hayUsuarios: authRows_().length > 0, now: Date.now(),
+    escuela: { nombre: c.nombre || '', direccion: c.direccion || '', telefono: c.telefono || '', redes: c.redes || '' } };
 }
 
 function crearAdmin_(req) {
   return lock_(function () {
     if (authRows_().length) throw new Error('La escuela ya tiene usuarios. Inicia sesión.');
     var usuario = String(req.usuario || '').trim().toLowerCase(), pass = String(req.pass || '');
-    if (!usuario || pass.length < 6) throw new Error('Usuario y contraseña (mínimo 6 caracteres) son obligatorios.');
+    if (!usuario) throw new Error('El usuario es obligatorio.');
+    passValida_(pass);
     var u = { id: 'U' + Utilities.getUuid().slice(0, 8).toUpperCase(), nombre: String(req.nombre || 'Administrador'), rol: 'Administrador', usuario: usuario, activo: true };
     var t = ahora_();
     aplicar_('usuarios', 'Usuarios', ['ID', 'Nombre', 'Rol', 'Usuario', 'Activo'], [{ id: u.id, d: u, x: [u.id, u.nombre, u.rol, u.usuario, 'Sí'] }], t);
@@ -235,14 +264,14 @@ function login_(req) {
   var u = usuarioPorId_(um_(a[0]));
   if (!u || !u.activo) throw new Error('Este usuario está desactivado');
   cache.remove(kf);
-  var nuevo = req.dispositivo && !filas_(hojaOculta_('_sesiones', ['token', 'usuarioId', 'creado', 'dispositivo'])).some(function (r) { return um_(r[1]) === u.id && String(r[3]) === String(req.dispositivo).slice(0, 80); });
+  var nuevo = req.dispositivo && !filas_(hojaSesiones_()).some(function (r) { return um_(r[1]) === u.id && String(r[3]) === String(req.dispositivo).slice(0, 80); });
   var token = nuevaSesion_(u, req.dispositivo);
   if (nuevo) { try { notificar_('seguridad', ['Administrador'], u.nombre + ' entró desde un dispositivo nuevo', String(req.dispositivo) + ' · ' + Utilities.formatDate(new Date(), TZ, 'd/MM HH:mm'), 'usuarios', u.id); } catch (err) { console.error(err); } }
   return { ok: true, token: token, user: u, now: Date.now() };
 }
 
 function salir_(req) {
-  var sh = hojaOculta_('_sesiones', ['token', 'usuarioId', 'creado', 'dispositivo']);
+  var sh = hojaSesiones_();
   var rows = filas_(sh);
   for (var i = rows.length - 1; i >= 0; i--) if (um_(rows[i][0]) === req.token) sh.deleteRow(i + 2);
   CacheService.getScriptCache().remove('s_' + req.token);
@@ -255,7 +284,8 @@ function pull_(req) {
     var now = ahora_(), out = {}, del = [];
     colsRegistradas_().forEach(function (col) {
       if (since && updCol_(col) <= since) return;
-      out[col] = leerCol_(col).filter(function (r) { return r.upd > since && r.d; }).map(function (r) { return { id: r.id, d: r.d }; });
+      if (u.rol !== 'Administrador' && SOLO_ADMIN.indexOf(col) >= 0) return;
+      out[col] = leerCol_(col).filter(function (r) { return r.upd > since && r.d && (u.rol === 'Administrador' || col !== 'gastos' || r.d.deCaja); }).map(function (r) { return { id: r.id, d: r.d }; });
     });
     if (since) {
       var sb = ss_().getSheetByName('_borrados');
@@ -272,7 +302,7 @@ function push_(req) {
     var antes = {};
     ops.forEach(function (op) { if (EVENTOS_COLS[op.c] && !antes[op.c]) { antes[op.c] = {}; leerCol_(op.c).forEach(function (r) { antes[op.c][r.id] = r.d; }); } });
     ops.forEach(function (op) {
-      if (op.c === 'usuarios' && u.rol !== 'Administrador') return;
+      if (u.rol !== 'Administrador' && (op.c === 'usuarios' || SOLO_ADMIN.indexOf(op.c) >= 0 || (op.c === 'gastos' && (op.del || !op.d || !op.d.deCaja)))) return;
       (grupos[op.c] = grupos[op.c] || { h: op.h, hd: op.hd, ops: [] }).ops.push(op);
       if (op.h) grupos[op.c].h = op.h;
       if (op.hd) grupos[op.c].hd = op.hd;
@@ -332,8 +362,7 @@ function acceso_(req) {
       if (um_(rows[i][1]) === usuario && um_(rows[i][0]) !== req.userId) throw new Error('Ese nombre de usuario ya existe');
       if (um_(rows[i][0]) === req.userId) fila = i;
     }
-    if (fila < 0 && pass.length < 6) throw new Error('La contraseña debe tener al menos 6 caracteres');
-    if (pass && pass.length < 6) throw new Error('La contraseña debe tener al menos 6 caracteres');
+    if (fila < 0 || pass) passValida_(pass);
     if (fila < 0) {
       var salt = Utilities.getUuid();
       sh.appendRow([mk_(req.userId), mk_(usuario), mk_(salt), mk_(hash_(salt, pass))]);
@@ -352,7 +381,7 @@ function acceso_(req) {
 /* cada quien cambia su propia contraseña */
 function cambiarPass_(req) {
   var u = usuarioDe_(req.token), nueva = String(req.nueva || '');
-  if (nueva.length < 6) throw new Error('La contraseña nueva debe tener al menos 6 caracteres');
+  passValida_(nueva);
   return lock_(function () {
     var sh = hojaOculta_('_auth', ['usuarioId', 'usuario', 'salt', 'hash']);
     var rows = filas_(sh);

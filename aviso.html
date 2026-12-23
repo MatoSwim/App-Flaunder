@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aviso de privacidad · Natación Flaunder</title>
+<meta name="color-scheme" content="light dark">
+<link rel="icon" type="image/png" href="icons/icon-32.png">
+<style>
+:root{color-scheme:light dark;--bg:#f5f5f7;--panel:#fff;--ink:#1d1d1f;--ink2:#6e6e73;--line:#e5e5ea;--link:#0066cc}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--panel:#1c1c1e;--ink:#f5f5f7;--ink2:#a1a1a6;--line:#2c2c2e;--link:#4aa3ff}}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue","Segoe UI",system-ui,sans-serif;line-height:1.55;-webkit-font-smoothing:antialiased}
+main{max-width:760px;margin:0 auto;padding:32px 18px 60px}
+header{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+header img{width:56px;height:56px;border-radius:50%}
+h1{font-size:28px;letter-spacing:-.02em;margin:0}
+.sub{color:var(--ink2);font-size:14px}
+.card{background:var(--panel);border-radius:16px;padding:22px 24px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.aviso h3{font-size:17px;margin:22px 0 6px}
+.aviso p,.aviso li{font-size:15px}
+.aviso ul{padding-left:20px;margin:6px 0 10px}
+.aviso li{margin-bottom:5px}
+.av-fecha,.av-fin{color:var(--ink2);font-size:13.5px!important}
+button{font:inherit;border:0;border-radius:9px;padding:8px 14px;background:#e8e8ed;cursor:pointer}
+@media print{button{display:none}.card{box-shadow:none;padding:0}body{background:#fff}}
+</style>
+</head>
+<body>
+<main>
+  <header><img src="icons/icon-192.png" alt=""><div><h1>Aviso de privacidad</h1><div class="sub" id="esc">Escuela de Natación Flaunder</div></div></header>
+  <div class="card" id="aviso"></div>
+  <p style="text-align:center;margin-top:18px"><button onclick="print()">Imprimir o guardar en PDF</button></p>
+</main>
+<script src="js/config.js?v=4"></script>
+<script src="js/aviso.js?v=4"></script>
+<script>
+  const pintar = e => { document.getElementById('aviso').innerHTML = avisoPrivacidadHTML(e); if (e && e.nombre) document.getElementById('esc').textContent = e.nombre; };
+  pintar(null);
+  const url = localStorage.getItem('fl_api') || self.FLAUNDER_API;
+  if (url) fetch(url, { method: 'POST', body: JSON.stringify({ accion: 'estado' }) }).then(r => r.json()).then(j => j.escuela && pintar(j.escuela)).catch(() => {});
+</script>
+</body>
+</html>

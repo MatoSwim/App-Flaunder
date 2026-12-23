@@ -215,6 +215,7 @@ function turnoAbierto(){ return DB.turnos.find(t=>t.estado==='Abierto'); }
 function folioFmt(p,n){ return `${p}-${pad(n,5)}`; }
 
 function generarGastosFijos(){
+  if(!esAdmin()) return 0;
   const mes=mesActual(), dHoy=new Date().getDate(); let n=0;
   DB.gastosFijos.filter(f=>f.activo).forEach(f=>{
     if(num(f.dia)>dHoy) return;
@@ -635,7 +636,7 @@ function menuMas(){
   const items=NAV.filter(n=>!n.admin||esAdmin()).map(n=>n.sep?`<div class="ml-sep">${n.sep}</div>`:`<button class="${UI.view===n.k?'on':''}" onclick="closeModal();go('${n.k}')">${ico(n.ic)}<span>${n.t}</span><i>›</i></button>`).join('');
   openModal('Menú',`<div class="menu-list">${items}</div><div class="ml-user"><b>${esc(USER.nombre)}</b><span class="muted"> · ${esc(USER.rol)}</span><div class="row" style="margin-top:10px"><button class="btn" onclick="closeModal();notifModal()">Notificaciones</button><button class="btn" onclick="closeModal();cambiarPassModal()">Cambiar contraseña</button><button class="btn bad" onclick="closeModal();salir()">Cerrar sesión</button></div></div>`);
 }
-function menuUsuario(){ openModal(esc(USER.nombre),`<p class="muted" style="margin-top:0">${esc(USER.rol)} · usuario <b>${esc(USER.usuario||'')}</b></p><div class="menu-list"><button onclick="closeModal();cambiarPassModal()"><span>Cambiar mi contraseña</span><i>›</i></button><button onclick="closeModal();notifModal()"><span>Notificaciones</span><i>›</i></button><button onclick="closeModal();nubeDetalle()"><span>Estado de la sincronización</span><i>›</i></button><button class="danger" onclick="closeModal();salir()"><span>Cerrar sesión</span></button></div>`); }
+function menuUsuario(){ openModal(esc(USER.nombre),`<p class="muted" style="margin-top:0">${esc(USER.rol)} · usuario <b>${esc(USER.usuario||'')}</b></p><div class="menu-list"><button onclick="closeModal();cambiarPassModal()"><span>Cambiar mi contraseña</span><i>›</i></button><button onclick="closeModal();notifModal()"><span>Notificaciones</span><i>›</i></button><button onclick="closeModal();avisoModal()"><span>Aviso de privacidad</span><i>›</i></button><button onclick="closeModal();nubeDetalle()"><span>Estado de la sincronización</span><i>›</i></button><button class="danger" onclick="closeModal();salir()"><span>Cerrar sesión</span></button></div>`); }
 const TITLES = {inicio:'Inicio',cobrar:'Inscribir y cobrar',alumnos:'Alumnos',horario:'Horario por maestro',armar:'Armar horario',tienda:'Tiendita',caja:'Caja y cortes',reportes:'Reportes',gastos:'Gastos',nomina:'Nómina quincenal',config:'Configuración'};
 const VIEWS = {};
 
@@ -2031,6 +2032,7 @@ function cfgNegocio(){
     <label class="f full">Niveles (separados por coma)<input id="c_niv" class="in" value="${esc(c.niveles)}"></label>
     <label class="f">Siguiente folio de recibo<input id="c_fol" class="in" type="number" value="${c.folioRecibo}"></label>
     <label class="f">Siguiente folio tiendita<input id="c_folt" class="in" type="number" value="${c.folioTienda}"></label></div></div></div>
+  <div class="card" style="margin-top:16px"><div class="row"><div style="flex:1;min-width:220px"><h3>Aviso de privacidad</h3><div class="tiny muted">Usa el nombre, dirección, teléfono y correo de arriba. Es para tenerlo a la mano si alguien lo pide.</div></div><button class="btn" onclick="avisoModal()">Ver</button><button class="btn" onclick="copiarAviso()">Copiar link</button></div></div>
   <div class="card" style="margin-top:16px"><h3 style="margin-bottom:4px">Mensajes de WhatsApp para cobranza</h3><p class="tiny muted" style="margin-top:0">Se llenan solos: {tutor} nombre del papá · {nombres} los hermanos · {mes} · {cuando} “mañana, 5 de enero,” · {total} · {escuela}. Déjalos vacíos para usar el mensaje de siempre.</p>
     <label class="f">Antes del día de pago<textarea id="c_msg1" class="in" rows="3" placeholder="${esc(MSG_RECORDATORIO)}">${esc(c.msgRecordatorio||'')}</textarea></label>
     <label class="f" style="margin-top:10px">Después del día de pago<textarea id="c_msg2" class="in" rows="3" placeholder="${esc(MSG_VENCIDO)}">${esc(c.msgVencido||'')}</textarea></label>
@@ -2080,16 +2082,28 @@ function cfgUsuarios(){
   return `<div class="card" style="max-width:780px"><div class="card-h"><h3>Usuarios</h3><button class="btn pri" onclick="usuarioModal(null)">${ico('plus')} Nuevo usuario</button></div>
   <div class="hint" style="margin-bottom:12px">Cada persona entra con su <b>usuario y contraseña</b>, en la compu, la tablet o el cel. <b>Recepción</b>: cobra, inscribe, ve horarios, vende en la tiendita y hace el corte. <b>Administrador</b>: además ve gastos, nómina, utilidades y configuración, y puede cancelar recibos.</div>
   <div class="tw"><table class="t"><thead><tr><th>Nombre</th><th>Rol</th><th>Usuario</th><th></th></tr></thead><tbody>${DB.usuarios.map(u=>`<tr style="${u.activo?'':'opacity:.5'}"><td><b>${esc(u.nombre)}</b>${u.id===USER.id?' <span class="pill gray">tú</span>':''}</td><td>${esc(u.rol)}</td><td class="muted">${esc(u.usuario||'—')}</td><td class="r"><button class="btn sm" onclick="usuarioModal('${u.id}')">Editar</button></td></tr>`).join('')}</tbody></table></div>
-  <p class="tiny muted">Para dar de alta, cambiar contraseñas o desactivar usuarios se necesita internet.</p></div>`;
+  <p class="tiny muted">Para dar de alta, cambiar contraseñas o desactivar usuarios se necesita internet.</p></div>
+  <div class="card" style="max-width:780px"><div class="card-h"><h3>Dispositivos con sesión abierta</h3><button class="btn sm" onclick="cargarSesiones()">${ico('refresh')} Actualizar</button></div><div id="sesiones"><div class="tiny muted">Cargando…</div></div>
+  <p class="tiny muted" style="margin-bottom:0">Las sesiones se cierran solas después de 15 días sin usarse. Si se pierde un celular, ciérrala aquí.</p></div>`;
 }
+VIEWS.config_after = () => { if(tab('config','negocio')==='usuarios') cargarSesiones(); };
+function haceCuanto(t){ const m=Math.round((Date.now()-t)/6e4); return m<2?'ahorita':m<60?`hace ${m} min`:m<1440?`hace ${Math.round(m/60)} h`:`hace ${Math.round(m/1440)} día${Math.round(m/1440)===1?'':'s'}`; }
+async function cargarSesiones(){
+  const box=$('#sesiones'); if(!box) return;
+  try{ const r=await nubeApi('sesiones'); const ss=r.sesiones.sort((a,b)=>a.nombre.localeCompare(b.nombre)||b.visto-a.visto);
+    box.innerHTML=ss.length?`<div class="tw"><table class="t"><thead><tr><th>Usuario</th><th>Dispositivo</th><th>Último uso</th><th></th></tr></thead><tbody>${ss.map(x=>`<tr><td><b>${esc(x.nombre)}</b></td><td>${esc(x.dispositivo||'—')}${x.tuya?' <span class="pill gray">este</span>':''}</td><td class="muted">${haceCuanto(x.visto)}</td><td class="r">${x.tuya?'':`<button class="btn sm bad" onclick="cerrarSesion('${x.sid}')">Cerrar sesión</button>`}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">No hay sesiones abiertas.</div>';
+  }catch(e){ box.innerHTML=`<div class="hint warn">${esc(navigator.onLine?e.message:'Se necesita internet para ver las sesiones.')}</div>`; }
+}
+async function cerrarSesion(sid){ if(!confirm('¿Cerrar la sesión de ese dispositivo? Tendrá que volver a entrar con su contraseña.')) return; try{ await nubeApi('cerrarSesiones',{sids:[sid]}); log('Cerrar sesión remota',sid); commit(); toast('Sesión cerrada','ok'); cargarSesiones(); }catch(e){ toast(e.message,'bad'); } }
+async function cerrarSesionesDe(userId){ const u=byId(DB.usuarios,userId); if(!confirm(`¿Sacar a ${u.nombre} de todos sus dispositivos?`)) return; try{ await nubeApi('cerrarSesiones',{userId}); log('Cerrar sesiones',u.nombre); commit(); toast(`${u.nombre} ya no tiene sesiones abiertas`,'ok'); }catch(e){ toast(e.message,'bad'); } }
 function usuarioModal(id){
   const u=id?byId(DB.usuarios,id):{nombre:'',rol:'Recepción',usuario:'',activo:true};
   openModal(id?'Editar usuario':'Nuevo usuario',`<div class="fgrid">
     <label class="f full">Nombre<input id="u_nom" class="in" value="${esc(u.nombre)}" placeholder="Ej. Karla Ruiz"></label>
     <label class="f">Rol<select id="u_rol" class="in">${['Recepción','Administrador'].map(r=>`<option ${u.rol===r?'selected':''}>${r}</option>`).join('')}</select></label>
     <label class="f">Usuario para entrar<input id="u_usr" class="in" autocapitalize="none" autocomplete="off" value="${esc(u.usuario||'')}" placeholder="Ej. karla"></label>
-    <label class="f full">${id?'Nueva contraseña (déjala vacía para no cambiarla)':'Contraseña (mínimo 6)'}<input id="u_pass" class="in" type="text" autocomplete="new-password" placeholder="${id?'Sin cambios':''}"></label>
-    ${id&&id!==USER.id?`<label class="check full"><input id="u_act" type="checkbox" ${u.activo?'checked':''}> Activo (si lo desactivas ya no puede entrar)</label>`:''}</div>`,
+    <label class="f full">${id?'Nueva contraseña (déjala vacía para no cambiarla)':'Contraseña (mínimo 8, con letras y números)'}<input id="u_pass" class="in" type="text" autocomplete="new-password" placeholder="${id?'Sin cambios':''}"></label>
+    ${id&&id!==USER.id?`<label class="check full"><input id="u_act" type="checkbox" ${u.activo?'checked':''}> Activo (si lo desactivas ya no puede entrar)</label><div class="full"><button class="btn bad" onclick="cerrarSesionesDe('${id}')">Cerrar todas sus sesiones</button><div class="tiny muted" style="margin-top:4px">Lo saca de todos sus dispositivos (por ejemplo, si perdió su celular). Puede volver a entrar con su contraseña.</div></div>`:''}</div>`,
     `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn pri" id="u_btn" onclick="guardarUsuario(${id?`'${id}'`:'null'})">Guardar</button>`);
 }
 async function guardarUsuario(id){
@@ -2097,8 +2111,7 @@ async function guardarUsuario(id){
   const activo=id&&id!==USER.id?val('u_act'):true;
   if(!nombre){ toast('Escribe el nombre','bad'); return; }
   if(!/^[a-z0-9._-]{3,30}$/.test(usuario)){ toast('El usuario debe tener de 3 a 30 letras o números, sin espacios','bad'); return; }
-  if(!id && pass.length<6){ toast('La contraseña debe tener al menos 6 caracteres','bad'); return; }
-  if(pass && pass.length<6){ toast('La contraseña debe tener al menos 6 caracteres','bad'); return; }
+  if(!id || pass){ const e=errorPass(pass); if(e){ toast(e,'bad'); return; } }
   const admins=DB.usuarios.filter(u=>u.rol==='Administrador'&&u.activo&&u.id!==id).length;
   if((rol!=='Administrador'||!activo)&&!admins){ toast('Debe quedar al menos un administrador activo','bad'); return; }
   const uid_=id||uid('U'), prev=id?byId(DB.usuarios,id):null;
@@ -2277,3 +2290,11 @@ function datosDemo(){
   DB=prevDB;
   return d;
 }
+
+/* ============ AVISO DE PRIVACIDAD ============ */
+function urlAviso(){ return location.origin+location.pathname.replace(/[^/]*$/,'')+'aviso.html'; }
+function avisoModal(datos){
+  const e=datos||(DB&&DB.config)||{};
+  openModal('Aviso de privacidad',avisoPrivacidadHTML(e),`${location.protocol.startsWith('http')?`<button class="btn" onclick="copiarAviso()">Copiar link</button><button class="btn" onclick="window.open(urlAviso(),'_blank')">Abrir para imprimir</button>`:''}<button class="btn pri" onclick="closeModal()">Cerrar</button>`,true);
+}
+async function copiarAviso(){ try{ await navigator.clipboard.writeText(urlAviso()); toast('Link copiado: ya lo puedes pegar en WhatsApp','ok'); }catch(e){ prompt('Copia el link:',urlAviso()); } }

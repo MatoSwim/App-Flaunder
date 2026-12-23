@@ -15,6 +15,18 @@ const CLAVE = k => 'fl_' + k + '_' + huella(NUBE.url || 'sin-servidor');
 
 function huella(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + s.length.toString(36); }
 const COLS = () => SHEETS.map(s => s.key).concat(['config']);
+const SOLO_ADMIN = ['nomina', 'personal', 'suplencias'];
+function colsMias() { return COLS().filter(c => esAdmin() || !SOLO_ADMIN.includes(c)); }
+/* recepción no conserva datos de administración en su dispositivo */
+function purgarRestringido() {
+  if (!USER || esAdmin()) return;
+  SOLO_ADMIN.forEach(c => { DB[c] = []; NUBE.snap[c] = {}; });
+  DB.gastos = (DB.gastos || []).filter(g => g.deCaja);
+  const ids = new Set(DB.gastos.map(g => g.id)), sg = NUBE.snap.gastos || {};
+  Object.keys(sg).forEach(id => { if (!ids.has(id)) delete sg[id]; });
+  [...NUBE.out.keys()].forEach(k => { const c = k.split('|')[0]; if (SOLO_ADMIN.includes(c) || (c === 'gastos' && !ids.has(k.slice(7)))) NUBE.out.delete(k); });
+}
+function errorPass(p) { p = String(p || ''); if (p.length < 8) return 'La contraseña debe tener al menos 8 caracteres'; if (/^\d+$/.test(p)) return 'La contraseña no puede ser solo números: combina letras y números'; return ''; }
 const hojaDe = c => c === 'config' ? 'Configuración' : (SHEETS.find(s => s.key === c) || {}).name || c;
 const encabezadosDe = c => c === 'config' ? ['Clave', 'Descripción', 'Valor'] : SHEETS.find(s => s.key === c).cols.map(x => x[1]);
 function filasDe(c) { return c === 'config' ? Object.keys(DB.config).map(k => ({ id: k, v: DB.config[k] })) : (DB[c] || []); }
@@ -38,13 +50,13 @@ function celdasDe(c, r) {
 let guardarLocalTimer = null;
 function guardarLocal(inmediato) {
   clearTimeout(guardarLocalTimer);
-  const f = () => idbSet(CLAVE('estado'), { DB, snap: NUBE.snap, out: [...NUBE.out.keys()], since: NUBE.since, folios: NUBE.folios, t: Date.now() });
+  const f = () => idbSet(CLAVE('estado'), { DB, snap: NUBE.snap, out: [...NUBE.out.keys()], since: NUBE.since, folios: NUBE.folios, rol: NUBE.rol, t: Date.now() });
   if (inmediato) return f(); guardarLocalTimer = setTimeout(f, 250);
 }
 async function cargarLocalNube() {
   const e = await idbGet(CLAVE('estado'));
   if (!e || !e.DB) return false;
-  DB = normalizar(e.DB); NUBE.snap = e.snap || {}; NUBE.since = e.since || 0; NUBE.folios = e.folios || { R: [], T: [] };
+  DB = normalizar(e.DB); NUBE.snap = e.snap || {}; NUBE.since = e.since || 0; NUBE.folios = e.folios || { R: [], T: [] }; NUBE.rol = e.rol || '';
   NUBE.out = new Map((e.out || []).map(k => [k, ++NUBE.ver]));
   return true;
 }
@@ -54,7 +66,7 @@ function asegurarIds() { COLS().forEach(c => { if (c !== 'config') (DB[c] || [])
 function detectarCambios() {
   asegurarIds();
   let n = 0;
-  COLS().forEach(c => {
+  colsMias().forEach(c => {
     const prev = NUBE.snap[c] || {}, ahora = {};
     filasDe(c).forEach(r => { const h = huella(JSON.stringify(r)); ahora[r.id] = h; if (prev[r.id] !== h) { NUBE.out.set(c + '|' + r.id, ++NUBE.ver); n++; } });
     Object.keys(prev).forEach(id => { if (!(id in ahora)) { NUBE.out.set(c + '|' + id, ++NUBE.ver); n++; } });
@@ -238,13 +250,13 @@ async function salir() {
 function cambiarPassModal() {
   openModal('Cambiar mi contraseña', `<div class="fgrid">
     <label class="f full">Contraseña actual<input id="cp_a" class="in" type="password" autocomplete="current-password"></label>
-    <label class="f">Nueva (mínimo 6)<input id="cp_n" class="in" type="password" autocomplete="new-password"></label>
+    <label class="f">Nueva (mínimo 8, letras y números)<input id="cp_n" class="in" type="password" autocomplete="new-password"></label>
     <label class="f">Repite la nueva<input id="cp_r" class="in" type="password" autocomplete="new-password"></label></div>`,
     `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn pri" onclick="cambiarPass()">Guardar</button>`);
 }
 async function cambiarPass() {
   const a = val('cp_a'), n = val('cp_n');
-  if (n.length < 6) { toast('La nueva debe tener al menos 6 caracteres', 'bad'); return; }
+  if (errorPass(n)) { toast(errorPass(n), 'bad'); return; }
   if (n !== val('cp_r')) { toast('Las contraseñas nuevas no coinciden', 'bad'); return; }
   try { await nubeApi('cambiarPass', { actual: a, nueva: n }); closeModal(); toast('Contraseña actualizada', 'ok'); }
   catch (e) { toast(e.message, 'bad'); }
@@ -266,7 +278,7 @@ async function renderLogin(modo) {
       <h2 style="margin-bottom:6px">Bienvenido</h2><p class="muted" style="margin-top:0">Es la primera vez que se usa este sistema. Crea la cuenta del administrador (el dueño o quien lo va a manejar).</p>
       <div class="fgrid"><label class="f full">Tu nombre<input id="lg_nom" class="in" placeholder="Ej. Roberto Flores"></label>
       <label class="f full">Usuario para entrar<input id="lg_usr" class="in" autocapitalize="none" autocomplete="username" placeholder="Ej. roberto"></label>
-      <label class="f">Contraseña (mínimo 6)<input id="lg_pass" class="in" type="password" autocomplete="new-password"></label>
+      <label class="f">Contraseña (mínimo 8, letras y números)<input id="lg_pass" class="in" type="password" autocomplete="new-password"></label>
       <label class="f">Repítela<input id="lg_pass2" class="in" type="password" autocomplete="new-password"></label></div>
       <button class="btn pri lg block" id="lg_btn" style="margin-top:16px" onclick="crearAdmin()">Crear cuenta y empezar</button></div></div>`;
     return;
@@ -276,11 +288,11 @@ async function renderLogin(modo) {
     <label class="f">Usuario<input id="lg_usr" class="in" autocapitalize="none" autocomplete="username" autocorrect="off" spellcheck="false"></label>
     <label class="f" style="margin-top:12px">Contraseña<input id="lg_pass" class="in" type="password" autocomplete="current-password"></label>
     <button class="btn pri lg block" id="lg_btn" style="margin-top:18px" type="submit">Entrar</button></form>
-    <p class="tiny faint" style="text-align:center;margin:16px 0 0">${navigator.onLine ? '' : 'Sin internet: para entrar la primera vez en este dispositivo se necesita conexión. '}<a href="#" onclick="event.preventDefault();renderLogin('servidor')">Servidor</a></p>
+    <p class="tiny faint" style="text-align:center;margin:16px 0 0">${navigator.onLine ? '' : 'Sin internet: para entrar la primera vez en este dispositivo se necesita conexión. '}<a href="#" onclick="event.preventDefault();avisoModal(NUBE.escuela)">Aviso de privacidad</a></p>
   </div></div>`;
   setTimeout(() => { const u = $('#lg_usr'); if (u) u.focus(); }, 50);
   if (navigator.onLine && modo !== 'login') {
-    try { const r = await nubeApi('estado'); if (!r.hayUsuarios) renderLogin('crear'); } catch (e) { }
+    try { const r = await nubeApi('estado'); NUBE.escuela = r.escuela && r.escuela.nombre ? r.escuela : null; if (!r.hayUsuarios) renderLogin('crear'); } catch (e) { }
   }
 }
 function guardarServidor() {
@@ -299,7 +311,7 @@ async function crearAdmin() {
   const nombre = val('lg_nom').trim(), usuario = val('lg_usr').trim().toLowerCase(), pass = val('lg_pass');
   if (!nombre || !usuario) { toast('Escribe tu nombre y un usuario', 'bad'); return; }
   if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) { toast('El usuario debe tener de 3 a 30 letras o números, sin espacios', 'bad'); return; }
-  if (pass.length < 6) { toast('La contraseña debe tener al menos 6 caracteres', 'bad'); return; }
+  if (errorPass(pass)) { toast(errorPass(pass), 'bad'); return; }
   if (pass !== val('lg_pass2')) { toast('Las contraseñas no coinciden', 'bad'); return; }
   const b = $('#lg_btn'); b.disabled = true; b.textContent = 'Creando…';
   try { const r = await nubeApi('crearAdmin', { nombre, usuario, pass }); await iniciarSesion(r, true); }
@@ -308,8 +320,10 @@ async function crearAdmin() {
 async function iniciarSesion(r, nueva) {
   NUBE.token = r.token; USER = { ...r.user };
   $('#app').innerHTML = `<div class="login"><div class="lcard" style="text-align:center"><div class="spin"></div><p class="muted">Cargando los datos de la escuela…</p></div></div>`;
+  if (NUBE.rol && NUBE.rol !== USER.rol) NUBE.since = 0;
   await cargaCompleta();
   const u = byId(DB.usuarios, USER.id); if (u) USER = { ...u };
+  NUBE.rol = USER.rol; purgarRestringido();
   guardarSesion(); guardarLocal(true);
   UI.view = 'inicio'; renderAll(); arrancarCiclo(); abrirDesdeHash();
   nubeEnviar(); rellenarFolios();
@@ -362,6 +376,7 @@ async function arrancar() {
   if (ses && ses.token && NUBE.url) {
     NUBE.token = ses.token; USER = byId(DB.usuarios, ses.user.id) ? { ...byId(DB.usuarios, ses.user.id) } : ses.user;
     if (!USER.activo && USER.activo !== undefined) { sesionTerminada(); return; }
+    purgarRestringido();
     if (!hay) { $('#app').innerHTML = `<div class="login"><div class="lcard" style="text-align:center"><div class="spin"></div><p class="muted">Cargando los datos de la escuela…</p></div></div>`; await cargaCompleta(); guardarLocal(true); }
     renderAll(); arrancarCiclo(); abrirDesdeHash();
     nubeSincronizar();

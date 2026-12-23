@@ -525,3 +525,9 @@ label.nt small{color:var(--ink2);font-size:12.5px}
 .sw-ios:checked{background:var(--okg)}
 .sw-ios:checked::after{transform:translateX(18px)}
 @media (max-width:744px){ .opcion{padding:16px} .fam-al .btn{margin-left:auto} }
+/* aviso de privacidad */
+.aviso{font-size:14px;line-height:1.55}
+.aviso h3{font-size:15.5px;margin:18px 0 4px}
+.aviso ul{padding-left:20px;margin:4px 0 8px}
+.aviso li{margin-bottom:4px}
+.aviso .av-fecha,.aviso .av-fin{color:var(--ink2);font-size:12.5px}
