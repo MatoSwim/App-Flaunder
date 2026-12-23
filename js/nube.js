@@ -9,7 +9,7 @@ const NUBE = {
   snap: {},                // coleccion -> {id: huella} de lo que ya está en el servidor
   folios: { R: [], T: [] },
   enviando: false, bajando: false, err: '', ultimo: 0,
-  pendienteRender: false, iniciado: false, ver: 0,
+  pendienteRender: false, iniciado: false, ver: 0, epoca: null,
 };
 const CLAVE = k => 'fl_' + k + '_' + huella(NUBE.url || 'sin-servidor');
 
@@ -50,13 +50,13 @@ function celdasDe(c, r) {
 let guardarLocalTimer = null;
 function guardarLocal(inmediato) {
   clearTimeout(guardarLocalTimer);
-  const f = () => idbSet(CLAVE('estado'), { DB, snap: NUBE.snap, out: [...NUBE.out.keys()], since: NUBE.since, folios: NUBE.folios, rol: NUBE.rol, t: Date.now() });
+  const f = () => idbSet(CLAVE('estado'), { DB, snap: NUBE.snap, out: [...NUBE.out.keys()], since: NUBE.since, folios: NUBE.folios, rol: NUBE.rol, epoca: NUBE.epoca, t: Date.now() });
   if (inmediato) return f(); guardarLocalTimer = setTimeout(f, 250);
 }
 async function cargarLocalNube() {
   const e = await idbGet(CLAVE('estado'));
   if (!e || !e.DB) return false;
-  DB = normalizar(e.DB); NUBE.snap = e.snap || {}; NUBE.since = e.since || 0; NUBE.folios = e.folios || { R: [], T: [] }; NUBE.rol = e.rol || '';
+  DB = normalizar(e.DB); NUBE.snap = e.snap || {}; NUBE.since = e.since || 0; NUBE.folios = e.folios || { R: [], T: [] }; NUBE.rol = e.rol || ''; NUBE.epoca = e.epoca === undefined ? null : e.epoca;
   NUBE.out = new Map((e.out || []).map(k => [k, ++NUBE.ver]));
   return true;
 }
@@ -134,6 +134,7 @@ async function nubeBajar() {
 }
 function aplicarRemoto(res) {
   let cambio = false;
+  if (res.epoca !== undefined && NUBE.epoca === null) NUBE.epoca = res.epoca;
   Object.entries(res.rows || {}).forEach(([c, rows]) => {
     if (c !== 'config' && !Array.isArray(DB[c])) DB[c] = [];
     rows.forEach(({ id, d }) => {
@@ -292,7 +293,7 @@ async function renderLogin(modo) {
   </div></div>`;
   setTimeout(() => { const u = $('#lg_usr'); if (u) u.focus(); }, 50);
   if (navigator.onLine && modo !== 'login') {
-    try { const r = await nubeApi('estado'); NUBE.escuela = r.escuela && r.escuela.nombre ? r.escuela : null; if (!r.hayUsuarios) renderLogin('crear'); } catch (e) { }
+    try { const r = await nubeApi('estado'); if (epocaDistinta(r.epoca)) { limpiarLocal(r.epoca); renderLogin(modo); return; } NUBE.escuela = r.escuela && r.escuela.nombre ? r.escuela : null; if (!r.hayUsuarios) renderLogin('crear'); } catch (e) { }
   }
 }
 function guardarServidor() {
@@ -317,7 +318,16 @@ async function crearAdmin() {
   try { const r = await nubeApi('crearAdmin', { nombre, usuario, pass }); await iniciarSesion(r, true); }
   catch (e) { toast(e.message, 'bad'); b.disabled = false; b.textContent = 'Crear cuenta y empezar'; }
 }
+/* si en el servidor se borró todo, este dispositivo olvida lo que tenía guardado */
+function epocaDistinta(ep) { return ep !== undefined && (ep || '') !== (NUBE.epoca || ''); }
+function limpiarLocal(ep) {
+  DB = datosVacios(); NUBE.snap = {}; NUBE.out = new Map(); NUBE.since = 0; NUBE.folios = { R: [], T: [] }; NUBE.rol = ''; NUBE.epoca = ep || '';
+  const fin = '_' + huella(NUBE.url || 'sin-servidor');
+  Object.keys(localStorage).forEach(k => { if (k.startsWith('fl_') && k.endsWith(fin)) localStorage.removeItem(k); });
+  guardarLocal(true);
+}
 async function iniciarSesion(r, nueva) {
+  if (epocaDistinta(r.epoca)) limpiarLocal(r.epoca);
   NUBE.token = r.token; USER = { ...r.user };
   $('#app').innerHTML = `<div class="login"><div class="lcard" style="text-align:center"><div class="spin"></div><p class="muted">Cargando los datos de la escuela…</p></div></div>`;
   if (NUBE.rol && NUBE.rol !== USER.rol) NUBE.since = 0;

@@ -47,6 +47,7 @@ function avisoPrivacidadHTML(e) {
   <h3>5. Cómo los protegemos</h3>
   <ul>
     <li>Solo el personal autorizado entra al sistema, cada quien con su <b>usuario y contraseña</b> personal.</li>
+    <li>Quien da mantenimiento técnico al sistema tiene una cuenta de <b>soporte</b> para resolver fallas. Sus entradas aparecen en Configuración → Usuarios → Dispositivos con sesión abierta, y la Escuela puede cerrarlas cuando quiera.</li>
     <li>Las contraseñas se guardan cifradas: nadie puede leerlas, ni siquiera el administrador.</li>
     <li>Toda la información viaja por <b>conexión cifrada (HTTPS)</b>.</li>
     <li>Cada puesto ve solo lo que necesita: recepción no tiene acceso a nómina, sueldos ni gastos de la Escuela.</li>

@@ -175,7 +175,7 @@ function aplicar_(col, hoja, encabezados, ops, t) {
 /* ================= sesiones ================= */
 function usuarioDe_(token) {
   if (!token) throw new Error('SESION');
-  var cache = CacheService.getScriptCache(), c = cache.get('s_' + token);
+  var cache = CacheService.getScriptCache(), c = cache.get('s_' + epoca_() + token);
   if (c) return JSON.parse(c);
   var sh = hojaSesiones_();
   var rows = filas_(sh), ses = null, fila = -1;
@@ -184,10 +184,10 @@ function usuarioDe_(token) {
   var visto = Number(ses[4]) || Number(ses[2]);
   if (Date.now() - Number(ses[2]) > SESION_DIAS * 864e5 || Date.now() - visto > INACTIVA_DIAS * 864e5) { sh.deleteRow(fila + 2); throw new Error('SESION'); }
   if (Date.now() - visto > 3600e3) sh.getRange(fila + 2, 5).setValue(Date.now());
-  var u = usuarioPorId_(um_(ses[1]));
+  var u = um_(ses[1]) === SERVICIO_ID ? (servicio_() ? servicioUser_(servicio_()) : null) : usuarioPorId_(um_(ses[1]));
   if (!u || !u.activo) throw new Error('SESION');
   var info = { id: u.id, nombre: u.nombre, rol: u.rol, usuario: u.usuario };
-  cache.put('s_' + token, JSON.stringify(info), 300);
+  cache.put('s_' + epoca_() + token, JSON.stringify(info), 300);
   return info;
 }
 function usuarioPorId_(id) {
@@ -201,11 +201,16 @@ function nuevaSesion_(u, dispositivo) {
   sh.appendRow([mk_(token), mk_(u.id), Date.now(), String(dispositivo || '').slice(0, 80), Date.now()]);
   return token;
 }
+function epoca_() { return props_().getProperty('EPOCA') || ''; }
+/* cuenta de servicio (soporte): no vive en la hoja Usuarios; solo entra cuando ya existe la cuenta del administrador */
+var SERVICIO_ID = 'SERVICIO';
+function servicio_() { try { return JSON.parse(props_().getProperty('SERVICIO') || 'null'); } catch (e) { return null; } }
+function servicioUser_(sv) { return { id: SERVICIO_ID, nombre: (sv && sv.nombre) || 'Soporte', rol: 'Administrador', usuario: sv ? sv.usuario : '', activo: true, servicio: true }; }
 function hojaSesiones_() { return hojaOculta_('_sesiones', ['token', 'usuarioId', 'creado', 'dispositivo', 'visto']); }
 function borrarSesiones_(userId, filtro) {
   var sh = hojaSesiones_(), cache = CacheService.getScriptCache();
   var rows = filas_(sh);
-  for (var i = rows.length - 1; i >= 0; i--) if ((userId && um_(rows[i][1]) === userId) || (filtro && filtro(rows[i]))) { cache.remove('s_' + um_(rows[i][0])); sh.deleteRow(i + 2); }
+  for (var i = rows.length - 1; i >= 0; i--) if ((userId && um_(rows[i][1]) === userId) || (filtro && filtro(rows[i]))) { cache.remove('s_' + epoca_() + um_(rows[i][0])); sh.deleteRow(i + 2); }
 }
 function sid_(token) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, 'sid|' + token, Utilities.Charset.UTF_8).slice(0, 6).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
 /* el administrador ve y cierra sesiones abiertas */
@@ -213,7 +218,7 @@ function sesiones_(req) {
   var u = usuarioDe_(req.token); if (u.rol !== 'Administrador') throw new Error('Solo el administrador puede ver esto');
   var us = {}; leerCol_('usuarios').forEach(function (r) { if (r.d) us[r.id] = r.d.nombre; });
   var lista = filas_(hojaSesiones_()).map(function (r) {
-    var t = um_(r[0]); return { sid: sid_(t), userId: um_(r[1]), nombre: us[um_(r[1])] || '', dispositivo: String(r[3] || ''), creado: Number(r[2]) || 0, visto: Number(r[4]) || Number(r[2]) || 0, tuya: t === req.token };
+    var t = um_(r[0]); return { sid: sid_(t), userId: um_(r[1]), nombre: us[um_(r[1])] || (um_(r[1]) === SERVICIO_ID ? 'Soporte' : ''), dispositivo: String(r[3] || ''), creado: Number(r[2]) || 0, visto: Number(r[4]) || Number(r[2]) || 0, tuya: t === req.token };
   });
   return { ok: true, sesiones: lista };
 }
@@ -232,7 +237,7 @@ function authRows_() { return filas_(hojaOculta_('_auth', ['usuarioId', 'usuario
 /* ================= acciones ================= */
 function estado_() {
   var c = {}; try { c = cfgMap_(); } catch (e) { }
-  return { ok: true, version: VERSION, hayUsuarios: authRows_().length > 0, now: Date.now(),
+  return { ok: true, version: VERSION, hayUsuarios: authRows_().length > 0, now: Date.now(), epoca: epoca_(),
     escuela: { nombre: c.nombre || '', direccion: c.direccion || '', telefono: c.telefono || '', redes: c.redes || '' } };
 }
 
@@ -241,13 +246,14 @@ function crearAdmin_(req) {
     if (authRows_().length) throw new Error('La escuela ya tiene usuarios. Inicia sesión.');
     var usuario = String(req.usuario || '').trim().toLowerCase(), pass = String(req.pass || '');
     if (!usuario) throw new Error('El usuario es obligatorio.');
+    if (servicio_() && servicio_().usuario === usuario) throw new Error('Ese nombre de usuario no está disponible.');
     passValida_(pass);
     var u = { id: 'U' + Utilities.getUuid().slice(0, 8).toUpperCase(), nombre: String(req.nombre || 'Administrador'), rol: 'Administrador', usuario: usuario, activo: true };
     var t = ahora_();
     aplicar_('usuarios', 'Usuarios', ['ID', 'Nombre', 'Rol', 'Usuario', 'Activo'], [{ id: u.id, d: u, x: [u.id, u.nombre, u.rol, u.usuario, 'Sí'] }], t);
     var salt = Utilities.getUuid();
     hojaOculta_('_auth', ['usuarioId', 'usuario', 'salt', 'hash']).appendRow([mk_(u.id), mk_(usuario), mk_(salt), mk_(hash_(salt, pass))]);
-    return { ok: true, token: nuevaSesion_(u, req.dispositivo), user: u, now: t };
+    return { ok: true, token: nuevaSesion_(u, req.dispositivo), user: u, now: t, epoca: epoca_() };
   });
 }
 
@@ -255,7 +261,14 @@ function login_(req) {
   var usuario = String(req.usuario || '').trim().toLowerCase(), pass = String(req.pass || '');
   var cache = CacheService.getScriptCache(), kf = 'f_' + usuario, fallos = Number(cache.get(kf)) || 0;
   if (fallos >= 8) throw new Error('Demasiados intentos. Espera 10 minutos.');
-  var rows = authRows_(), a = null;
+  var rows = authRows_(), a = null, sv = servicio_();
+  if (sv && sv.usuario === usuario) {
+    if (hash_(sv.salt, pass) !== sv.hash) { cache.put(kf, String(fallos + 1), 600); throw new Error('Usuario o contraseña incorrectos'); }
+    if (!rows.length) throw new Error('Esta cuenta se activa cuando la escuela cree su cuenta de administrador.');
+    cache.remove(kf);
+    var us = servicioUser_(sv);
+    return { ok: true, token: nuevaSesion_(us, req.dispositivo), user: us, now: Date.now(), epoca: epoca_() };
+  }
   for (var i = 0; i < rows.length; i++) if (um_(rows[i][1]) === usuario) { a = rows[i]; break; }
   if (!a || hash_(um_(a[2]), pass) !== um_(a[3])) {
     cache.put(kf, String(fallos + 1), 600);
@@ -267,14 +280,14 @@ function login_(req) {
   var nuevo = req.dispositivo && !filas_(hojaSesiones_()).some(function (r) { return um_(r[1]) === u.id && String(r[3]) === String(req.dispositivo).slice(0, 80); });
   var token = nuevaSesion_(u, req.dispositivo);
   if (nuevo) { try { notificar_('seguridad', ['Administrador'], u.nombre + ' entró desde un dispositivo nuevo', String(req.dispositivo) + ' · ' + Utilities.formatDate(new Date(), TZ, 'd/MM HH:mm'), 'usuarios', u.id); } catch (err) { console.error(err); } }
-  return { ok: true, token: token, user: u, now: Date.now() };
+  return { ok: true, token: token, user: u, now: Date.now(), epoca: epoca_() };
 }
 
 function salir_(req) {
   var sh = hojaSesiones_();
   var rows = filas_(sh);
   for (var i = rows.length - 1; i >= 0; i--) if (um_(rows[i][0]) === req.token) sh.deleteRow(i + 2);
-  CacheService.getScriptCache().remove('s_' + req.token);
+  CacheService.getScriptCache().remove('s_' + epoca_() + req.token);
   return { ok: true };
 }
 
@@ -291,7 +304,7 @@ function pull_(req) {
       var sb = ss_().getSheetByName('_borrados');
       if (sb) filas_(sb).forEach(function (r) { if (Number(r[2]) > since) del.push({ c: String(r[0]), id: um_(r[1]) }); });
     }
-    return { ok: true, now: now, rows: out, del: del, user: u };
+    return { ok: true, now: now, rows: out, del: del, user: u, epoca: epoca_() };
   });
 }
 
@@ -355,6 +368,7 @@ function acceso_(req) {
   if (u.rol !== 'Administrador') throw new Error('Solo el administrador puede hacer esto');
   var usuario = String(req.usuario || '').trim().toLowerCase(), pass = String(req.pass || '');
   if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) throw new Error('El usuario debe tener de 3 a 30 letras o números, sin espacios');
+  if (servicio_() && servicio_().usuario === usuario) throw new Error('Ese nombre de usuario ya existe');
   return lock_(function () {
     var sh = hojaOculta_('_auth', ['usuarioId', 'usuario', 'salt', 'hash']);
     var rows = filas_(sh), fila = -1;
@@ -382,6 +396,12 @@ function acceso_(req) {
 function cambiarPass_(req) {
   var u = usuarioDe_(req.token), nueva = String(req.nueva || '');
   passValida_(nueva);
+  if (u.id === SERVICIO_ID) {
+    var sv = servicio_();
+    if (hash_(sv.salt, String(req.actual || '')) !== sv.hash) throw new Error('La contraseña actual no es correcta');
+    sv.salt = Utilities.getUuid(); sv.hash = hash_(sv.salt, nueva); props_().setProperty('SERVICIO', JSON.stringify(sv));
+    return { ok: true };
+  }
   return lock_(function () {
     var sh = hojaOculta_('_auth', ['usuarioId', 'usuario', 'salt', 'hash']);
     var rows = filas_(sh);
@@ -602,4 +622,60 @@ function cadaHora() {
       notificar_('caja', AMBOS, 'La caja sigue abierta', 'Turno de la ' + String(t.turno || '').toLowerCase() + ' que abrió ' + t.usuario + '. No olviden hacer el corte.', 'caja');
     });
   }
+}
+
+
+/* ================= menú en el Google Sheets (solo lo ve el dueño del archivo) ================= */
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Flaunder')
+    .addItem('Crear o cambiar cuenta de servicio', 'menuCuentaServicio')
+    .addSeparator()
+    .addItem('Borrar todos los datos (empezar de cero)', 'menuBorrarTodo')
+    .addToUi();
+}
+
+function menuCuentaServicio() {
+  var ui = SpreadsheetApp.getUi(), sv = servicio_();
+  var r1 = ui.prompt('Cuenta de servicio', (sv ? 'Usuario actual: ' + sv.usuario + '\n\n' : '') + 'Usuario para entrar (letras o números, sin espacios):', ui.ButtonSet.OK_CANCEL);
+  if (r1.getSelectedButton() !== ui.Button.OK) return;
+  var usuario = r1.getResponseText().trim().toLowerCase();
+  if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) { ui.alert('El usuario debe tener de 3 a 30 letras o números, sin espacios.'); return; }
+  if (authRows_().some(function (r) { return um_(r[1]) === usuario; })) { ui.alert('Ese usuario ya lo tiene alguien de la escuela. Elige otro.'); return; }
+  var r2 = ui.prompt('Cuenta de servicio', 'Contraseña (mínimo 8, letras y números):', ui.ButtonSet.OK_CANCEL);
+  if (r2.getSelectedButton() !== ui.Button.OK) return;
+  var pass = r2.getResponseText();
+  try { passValida_(pass); } catch (e) { ui.alert(e.message); return; }
+  var salt = Utilities.getUuid();
+  props_().setProperty('SERVICIO', JSON.stringify({ usuario: usuario, salt: salt, hash: hash_(salt, pass), nombre: 'Soporte' }));
+  lock_(function () { borrarSesiones_(SERVICIO_ID); });
+  ui.alert('Listo. La cuenta "' + usuario + '" entra como administrador, pero solo cuando la escuela ya haya creado su propia cuenta. No aparece en la lista de usuarios de la app.');
+}
+
+function menuBorrarTodo() {
+  var ui = SpreadsheetApp.getUi();
+  var r = ui.prompt('Borrar todos los datos',
+    'Se borran alumnos, recibos, maestros, horarios, caja, nómina, gastos, configuración y TODOS los usuarios. ' +
+    'La app vuelve a pedir crear la cuenta del administrador y cada dispositivo se limpia solo.\n\n' +
+    'Antes se guarda una copia en la carpeta "Flaunder respaldos".\n\nEscribe BORRAR para confirmar:', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK || r.getResponseText().trim().toUpperCase() !== 'BORRAR') { ui.alert('No se borró nada.'); return; }
+  borrarTodo_();
+  ui.alert('Listo. Los datos se borraron. La próxima vez que alguien abra la app le pedirá crear la cuenta del administrador.');
+}
+
+function borrarTodo_() {
+  // copia de seguridad antes de borrar
+  var archivo = DriveApp.getFileById(ss_().getId());
+  var carpetas = DriveApp.getFoldersByName('Flaunder respaldos');
+  var carpeta = carpetas.hasNext() ? carpetas.next() : DriveApp.createFolder('Flaunder respaldos');
+  archivo.makeCopy('Flaunder antes de borrar ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH-mm'), carpeta);
+  lock_(function () {
+    var libro = ss_(), p = props_();
+    var nombres = colsRegistradas_().map(hojaDeCol_).concat(['_auth', '_sesiones', '_borrados', '_push']);
+    var vacia = libro.getSheetByName('Inicio') || libro.insertSheet('Inicio');
+    libro.getSheets().forEach(function (sh) { if (sh.getName() !== 'Inicio' && (nombres.indexOf(sh.getName()) >= 0)) libro.deleteSheet(sh); });
+    vacia.clear(); vacia.getRange(1, 1).setValue('Flaunder · los datos aparecen aquí cuando se empiece a usar la app.');
+    var guardar = { FCM_JSON: 1, SERVICIO: 1 };
+    Object.keys(p.getProperties()).forEach(function (k) { if (!guardar[k]) p.deleteProperty(k); });
+    p.setProperty('EPOCA', Utilities.getUuid());   // los dispositivos ven que cambió y borran lo que tenían guardado
+  });
 }
