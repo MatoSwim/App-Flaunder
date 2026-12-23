@@ -436,7 +436,17 @@ async function activarPush(silencioso) {
 }
 function escucharPush(msg) {
   if (escucharPush.ok) return; escucharPush.ok = true;
-  msg.onMessage(p => { const n = p.notification || {}; toast((n.title || '') + (n.body ? ' · ' + n.body : '')); nubeBajar(); });
+  msg.onMessage(async p => {
+    const n = p.notification || {}, d = p.data || {};
+    toast((n.title || '') + (n.body ? ' · ' + n.body : '')); nubeBajar();
+    // con la app abierta Firebase no muestra la notificación del sistema: la mostramos nosotros
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const base = location.origin + location.pathname.replace(/index\.html$/, '');
+      await reg.showNotification(n.title || 'Flaunder', { body: n.body || '', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
+        tag: (d.cat || 'aviso') + '-' + Date.now(), data: { url: base + (d.ir ? '#' + d.ir : '') } });
+    } catch (e) { console.error(e); }
+  });
 }
 async function quitarPush() {
   const p = pushLocal(); if (!p) return;
