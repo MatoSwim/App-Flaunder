@@ -18,7 +18,7 @@ var TEC = 5;            // columnas técnicas: _id, _upd, _j1, _j2, _j3
 var CHUNK = 45000;      // caracteres por celda técnica
 var SESION_DIAS = 90;      // una sesión dura como máximo 90 días
 var INACTIVA_DIAS = 15;    // y se cierra sola si no se usa en 15 días
-var SOLO_ADMIN = ['nomina', 'personal', 'suplencias'];   // recepción no recibe estos datos
+var SOLO_ADMIN = ['nomina', 'personal', 'suplencias', 'notasPersonal'];   // recepción no recibe estos datos
 var MARCA = '~';        // evita que Sheets convierta los datos técnicos en números o fórmulas
 
 /* ================= entrada ================= */

@@ -15,7 +15,7 @@ const CLAVE = k => 'fl_' + k + '_' + huella(NUBE.url || 'sin-servidor');
 
 function huella(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + s.length.toString(36); }
 const COLS = () => SHEETS.map(s => s.key).concat(['config']);
-const SOLO_ADMIN = ['nomina', 'personal', 'suplencias'];
+const SOLO_ADMIN = ['nomina', 'personal', 'suplencias', 'notasPersonal'];
 function colsMias() { return COLS().filter(c => esAdmin() || !SOLO_ADMIN.includes(c)); }
 /* recepción no conserva datos de administración en su dispositivo */
 function purgarRestringido() {
