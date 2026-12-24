@@ -788,8 +788,11 @@ function abrirChat(tel){ window.open(waLink(tel,''),'_blank'); }
 function whatsRecibos(folios){
   if(folios.length===1) return whatsRecibo(folios[0]);
   const recs=folios.map(f=>DB.recibos.find(x=>x.folio===f)).filter(Boolean), a=byId(DB.alumnos,recs[0].alumnoId)||{};
-  const nombres=listaNombres(recs.map(r=>r.alumno.split(' ')[0]));
-  const msg=`Hola${a.tutor?' '+a.tutor.split(' ')[0]:''}, le compartimos los recibos de pago de *${nombres}* en ${cfg('nombre')}.\n\n${recs.map(r=>`• ${r.alumno} · Folio ${r.folio}: ${money(r.total)}`).join('\n')}\n*Total: ${money(sum(recs,'total'))}* (${recs[0].metodo})\n\n¡Gracias!`;
+  const als=recs.map(r=>byId(DB.alumnos,r.alumnoId)||{nombre:r.alumno}), yo=als.find(x=>x.adulto&&!x.tutor);
+  const contacto=yo?yo.nombre:(als.find(x=>x.tutor)||{}).tutor||'';
+  const otros=listaNombres(als.filter(x=>x!==yo).map(x=>x.nombre.split(' ')[0]));
+  const quien=yo?(otros?`sus recibos de pago y los de *${otros}*`:`sus recibos de pago`):`los recibos de pago de *${otros}*`;
+  const msg=`Hola${contacto?' '+contacto.split(' ')[0]:''}, le compartimos ${quien} en ${cfg('nombre')}.\n\n${recs.map(r=>`• ${r.alumno} · Folio ${r.folio}: ${money(r.total)}`).join('\n')}\n*Total: ${money(sum(recs,'total'))}* (${recs[0].metodo})\n\n¡Gracias!`;
   compartirPDFs(recs.map(r=>({t:ticketRecibo(r.folio),nombre:`Recibo_${r.folio}.pdf`})),msg,a.telefono,'los recibos');
 }
 function listaNombres(ns){ ns=ns.filter(Boolean); return ns.length<2?(ns[0]||''):ns.slice(0,-1).join(', ')+' y '+ns[ns.length-1]; }
@@ -1284,9 +1287,9 @@ function textoRecordatorio(f,mes){
   const dif=Math.round((fl-h)/864e5), fecha=`${lim} de ${MESES[m-1].toLowerCase()}`;
   const cuando=dif===1?`mañana, ${fecha},`:dif===0?`hoy, ${fecha},`:`el ${fecha}`;
   const plantilla=dif<0?(cfg('msgVencido')||MSG_VENCIDO):(cfg('msgRecordatorio')||MSG_RECORDATORIO);
-  const adulto=f.al.every(x=>x.adulto&&!x.tutor);
-  return plantilla.replace(/\{tutor\}/g,(adulto?f.a.nombre:(f.a.tutor||'')).split(' ')[0]||'').replace(/\{escuela\}/g,cfg('nombre')).replace(/\{cuando\}/g,cuando).replace(/\{fecha\}/g,fecha)
-    .replace(/\{mes\}/g,MESES[m-1].toLowerCase()).replace(/\{nombres\}/g,adulto?'su clase':listaNombres(f.al.map(a=>a.nombre.split(' ')[0]))).replace(/\{total\}/g,money0(f.total)).replace(/Hola ,/,'Hola,');
+  const adulto=f.al.every(x=>x.adulto&&!x.tutor), yo=f.al.find(x=>x.adulto&&!x.tutor);
+  return plantilla.replace(/\{tutor\}/g,(yo?yo.nombre:(f.a.tutor||'')).split(' ')[0]||'').replace(/\{escuela\}/g,cfg('nombre')).replace(/\{cuando\}/g,cuando).replace(/\{fecha\}/g,fecha)
+    .replace(/\{mes\}/g,MESES[m-1].toLowerCase()).replace(/\{nombres\}/g,adulto?'su clase':(()=>{ const yo=f.al.find(x=>x.adulto&&!x.tutor), o=f.al.filter(x=>x!==yo).map(x=>x.nombre.split(' ')[0]); return listaNombres(yo?o.concat(['usted']):o); })()).replace(/\{total\}/g,money0(f.total)).replace(/Hola ,/,'Hola,');
 }
 const MSG_RECORDATORIO='Hola {tutor}, buen día 😊 Le escribimos de {escuela} para avisarle que {cuando} es el último día para pagar la mensualidad de {mes} de *{nombres}*. Total: *{total}*. Puede pagar en recepción en efectivo, tarjeta o transferencia. ¡Muchas gracias!';
 const MSG_VENCIDO='Hola {tutor}, buen día 😊 Le escribimos de {escuela}: todavía no tenemos registrado el pago de la mensualidad de {mes} de *{nombres}* ({total}). Si ya pagó, por favor ignore este mensaje. ¡Muchas gracias!';
