@@ -1,0 +1,5 @@
+# Archivos que no son parte de la app
+Claude outputs/
+*.zip
+*.mp4
+Flaunder_demo.html
