@@ -125,7 +125,7 @@ function datosVacios(){
 /* ============ ESQUEMA EXCEL ============ */
 // [clave, encabezado, ancho, tipo, calc(solo exportar)]
 const SHEETS = [
-  {key:'alumnos',name:'Alumnos',cols:[['id','ID',10],['nombre','Nombre',28],['fechaNac','Fecha nac.',12],['edad','Edad',7,'int',a=>edad(a.fechaNac)],['tutor','Tutor',22],['telefono','Teléfono / WhatsApp',17],['familia','Familia',18],['nivel','Nivel',14],['diasSemana','Días pagados/sem',15,'int'],['diasAsig','Días acomodados',15,'int',a=>asigDe(a.id).length],['horarioTxt','Horario (mes actual)',60,'',a=>horarioAlumnoTxt(a.id,mesActual())],['doble','Clase doble',10,'bool'],['activo','Activo',8,'bool'],['estadoMes','Pago mes actual',15,'',a=>estadoAlumno(a,mesActual()).txt],['alta','Fecha alta',12],['vencAnual','Vence inscripción',15],['creditoPrueba','Crédito prueba',13,'money'],['notas','Notas',30]]},
+  {key:'alumnos',name:'Alumnos',cols:[['id','ID',10],['nombre','Nombre',28],['fechaNac','Fecha nac.',12],['edad','Edad',7,'int',a=>edad(a.fechaNac)],['tutor','Tutor',22],['telefono','Teléfono / WhatsApp',17],['familia','Familia',18],['nivel','Nivel',14],['diasSemana','Días pagados/sem',15,'int'],['diasAsig','Días acomodados',15,'int',a=>asigDe(a.id).length],['horarioTxt','Horario (mes actual)',60,'',a=>horarioAlumnoTxt(a.id,mesActual())],['doble','Clase doble',10,'bool'],['activo','Activo',8,'bool'],['estadoMes','Pago mes actual',15,'',a=>estadoAlumno(a,mesActual()).txt],['alta','Fecha alta',12],['vencAnual','Vence inscripción',15],['pagosPrevios','Pagó antes del sistema',18,'list'],['creditoPrueba','Crédito prueba',13,'money'],['notas','Notas',30]]},
   {key:'recibos',name:'Recibos',cols:[['folio','Folio',10],['fecha','Fecha',12],['hora','Hora',8],['turnoId','Turno',10],['usuario','Atendió',18],['alumnoId','ID alumno',10],['alumno','Alumno',26],['subtotal','Subtotal',12,'money'],['descNombre','Descuento',18],['descuento','Monto desc.',12,'money'],['credito','Crédito prueba',13,'money'],['total','Total',12,'money'],['metodo','Método',14],['recibido','Recibido',11,'money'],['referencia','Referencia',16],['estado','Estado',11],['notas','Notas',24]]},
   {key:'reciboItems',name:'Recibos detalle',cols:[['folio','Folio',10],['concepto','Concepto',18],['detalle','Detalle',30],['alumnoId','ID alumno',10],['mes','Mes pagado',11],['horario','Horario',60],['maestro','Maestro(s)',24],['tipo','Tipo clase',13],['diasSemana','Días/sem',9,'int'],['doble','Doble',8,'bool'],['paqueteId','ID paquete',10],['precio','Precio',12,'money']]},
   {key:'clases',name:'Horario (clases)',cols:[['id','ID',10],['dia','Día',8,'dia'],['hora','Inicio',8],['fin','Fin',8,'',c=>claseFin(c)],['duracion','Duración (min)',13,'int'],['tipo','Tipo',13],['nivel','Nivel',14],['cupo','Cupo',7,'int'],['inscritos','Inscritos',9,'int',c=>alumnosDeClase(c.id).length],['alumnosTxt','Alumnos',50,'',c=>alumnosDeClase(c.id).map(a=>a.nombre).join(', ')],['rota','Rota cada mes',13,'bool'],['maestroId','ID maestro base',14],['maestroTxt','Maestro (mes actual)',22,'',c=>nombreMaestro(maestroDe(c,mesActual()))]]},
@@ -190,7 +190,7 @@ function maestroLibre(m,dia,hora,dur){ const d=dispDia(m,dia); if(!d) return fal
 function diasMaestro(m){ return (m.disp||[]).map(d=>d.dia).sort(); }
 function seEnciman(a,b){ if(a.dia!==b.dia) return false; const a1=minutos(a.hora),a2=a1+num(a.duracion),b1=minutos(b.hora),b2=b1+num(b.duracion); return a1<b2&&b1<a2; }
 function itemsActivos(){ const anul=new Set(DB.recibos.filter(r=>r.estado==='Cancelado').map(r=>r.folio)); return DB.reciboItems.filter(i=>!anul.has(i.folio)); }
-function mesPagado(alumnoId,mes){ return itemsActivos().some(i=>i.alumnoId===alumnoId && i.mes===mes && (i.concepto==='Mensualidad'||i.concepto==='Paquete')); }
+function mesPagado(alumnoId,mes){ const al=byId(DB.alumnos,alumnoId); if(al&&(al.pagosPrevios||[]).includes(mes)) return true; return itemsActivos().some(i=>i.alumnoId===alumnoId && i.mes===mes && (i.concepto==='Mensualidad'||i.concepto==='Paquete')); }
 function estadoAlumno(a,mes){
   if(!a.activo) return {k:'baja',txt:'Baja',cls:'gray'};
   if(mesPagado(a.id,mes)) return {k:'pagado',txt:'Pagado',cls:'ok'};
@@ -609,6 +609,8 @@ const IC = {
   file:'<path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/>',
   refresh:'<path d="M20 11a8 8 0 00-14.7-4.3L3 9"/><path d="M3 4v5h5"/><path d="M4 13a8 8 0 0014.7 4.3L21 15"/><path d="M21 20v-5h-5"/>',
   reportes:'<path d="M5 20V11M10 20V5M15 20v-6M20 20V9"/>',
+  upload:'<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3"/>',
+  download:'<path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3"/>',
   logout:'<path d="M15 4h4v16h-4"/><path d="M10 8l-4 4 4 4M6 12h11"/>',
 };
 const ico = (k,cls='') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${IC[k]||''}</svg>`;
@@ -1018,7 +1020,7 @@ function pantallaHorario(){
     ${selectorClases(C.hk,null,a.id)}
     <div class="row end" style="margin-top:16px"><button class="btn" onclick="cancelarHorario()">Cancelar</button><button class="btn pri" onclick="guardarHorario()">Guardar horario</button></div></section>`;
 }
-function cancelarHorario(){ const v=C.volverA; cobrarReset(); if(v){ C.modo='mens'; C.ids=v.ids; C.mes=v.mes; } renderView(); }
+function cancelarHorario(){ const v=C.volverA, vv=C.volverVista; cobrarReset(); if(v){ C.modo='mens'; C.ids=v.ids; C.mes=v.mes; } if(vv&&vv!=='cobrar'){ go(vv); return; } renderView(); }
 function guardarHorario(){
   const a=byId(DB.alumnos,C.hId); if(!asignarClases(a,C.hk)) return;
   a.activo=true; commit(); toast('Horario guardado','ok'); cancelarHorario();
@@ -1167,7 +1169,7 @@ VIEWS.alumnos_after = () => { if(tab('alumnos','lista')==='lista') paintAlumnos(
 function alumnosLista(){
   const f=UI.alFiltro;
   const fl=[['activos','Activos'],['lapiz','En lápiz'],['vencido','Vencidos'],['anual','Inscripción por vencer'],['baja','Bajas'],['todos','Todos']];
-  return `<div class="card"><div class="row" style="margin-bottom:14px"><input class="in" style="flex:1;min-width:220px" placeholder="Buscar por nombre, tutor, teléfono o familia…" value="${esc(UI.alQ)}" oninput="UI.alQ=this.value;paintAlumnos()"><button class="btn pri" onclick="alumnoModal(null)">${ico('plus')} Nuevo alumno</button></div>
+  return `<div class="card"><div class="row" style="margin-bottom:14px"><input class="in" style="flex:1;min-width:220px" placeholder="Buscar por nombre, tutor, teléfono o familia…" value="${esc(UI.alQ)}" oninput="UI.alQ=this.value;paintAlumnos()"><button class="btn" onclick="importarAlumnosModal()">${ico('upload')} Importar de Excel</button><button class="btn pri" onclick="alumnoModal(null)">${ico('plus')} Nuevo alumno</button></div>
     <div class="chips" style="margin-bottom:14px">${fl.map(([k,tx])=>`<button class="chip ${f===k?'on':''}" onclick="UI.alFiltro='${k}';renderView()">${tx}</button>`).join('')}</div>
     <div id="altable"></div></div>`;
 }
@@ -1190,7 +1192,7 @@ function paintAlumnos(){
       <td class="c"><span class="pill ${p&&h.length>=p?'ok':h.length?'warn':'gray'}" title="Acomodados / pagados">${h.length}/${p||'?'}</span>${a.doble?'<div class="tiny muted">doble</div>':''}</td>
       <td><span class="pill ${e.cls}">${e.txt}</span></td>
       <td class="r" style="white-space:nowrap"><button class="btn sm" onclick="cobrarNuevo('${a.id}')">Cobrar</button> <button class="btn sm ghost" onclick="alumnoModal('${a.id}')">Ficha</button></td></tr>`; }).join('')}</tbody></table></div>`
-    : DB.alumnos.length?`<div class="empty">No hay alumnos con ese filtro.</div>`:`<div class="empty" style="padding:40px"><div style="font-size:17px;font-weight:700;color:var(--ink);margin-bottom:6px">Todavía no hay alumnos</div>Registra al primero con sus datos y los de sus papás.<br><button class="btn pri lg" style="margin-top:14px" onclick="alumnoModal(null)">${ico('plus')} Registrar alumno</button></div>`;
+    : DB.alumnos.length?`<div class="empty">No hay alumnos con ese filtro.</div>`:`<div class="empty" style="padding:40px"><div style="font-size:17px;font-weight:700;color:var(--ink);margin-bottom:6px">Todavía no hay alumnos</div>Si la escuela ya tiene alumnos, puedes pasarlos todos de un Excel, o registrarlos uno por uno.<br><div class="row" style="justify-content:center;margin-top:14px"><button class="btn lg" onclick="importarAlumnosModal()">${ico('upload')} Importar de Excel</button><button class="btn pri lg" onclick="alumnoModal(null)">${ico('plus')} Registrar alumno</button></div></div>`;
 }
 
 function alumnoModal(idOrObj,fromCobro){
@@ -1206,7 +1208,11 @@ function alumnoModal(idOrObj,fromCobro){
       <div class="row tiny muted" style="margin-top:8px"><span>Alta: ${fechaBonita(a.alta)}</span><span>·</span><span>Inscripción anual: ${a.vencAnual?'hasta '+fechaBonita(a.vencAnual):'no registrada'}</span>${num(a.creditoPrueba)?`<span>·</span><span>Crédito prueba: ${money(a.creditoPrueba)}</span>`:''}</div></div>
       <h3 style="margin:16px 0 8px">Historial de pagos</h3>
       ${(()=>{const rs=DB.recibos.filter(r=>r.alumnoId===a.id).slice().reverse(); return rs.length?`<div class="tw" style="max-height:260px"><table class="t"><thead><tr><th>Fecha</th><th>Folio</th><th>Concepto</th><th>Pago</th><th class="r">Total</th><th></th></tr></thead><tbody>${rs.map(r=>{const c=r.estado==='Cancelado';const ci=DB.reciboItems.filter(i=>i.folio===r.folio);return `<tr style="${c?'opacity:.5':''}"><td style="white-space:nowrap">${fechaBonita(r.fecha)}</td><td><b>${r.folio}</b>${c?' <span class="pill bad">Cancelado</span>':''}</td><td class="tiny">${ci.map(i=>esc(i.concepto)+(i.mes?' · '+mesNombre(i.mes):'')).join('<br>')}</td><td>${esc(r.metodo)}</td><td class="r num"><b>${money(r.total)}</b></td><td class="r" style="white-space:nowrap"><button class="btn sm" onclick="verRecibo('${r.folio}')">Ver</button> <button class="btn sm ghost" title="Descargar PDF" onclick="pdfDescargar(ticketRecibo('${r.folio}'),'Recibo_${r.folio}.pdf')">${ico('pdf')}</button><button class="btn sm ghost" title="Reenviar por WhatsApp" ${a.telefono?'':'disabled'} onclick="whatsRecibo('${r.folio}')">${ico('wa')}</button></td></tr>`}).join('')}</tbody></table></div>`:'<div class="tiny faint">Sin pagos registrados.</div>'})()}`;
-  } else extra=`<div class="hint" style="margin-top:14px">Después de registrarlo, acomódalo en el horario arrastrándolo a la clase de cada día. Con eso queda “apartado” (en lápiz) hasta que pague.</div>`;
+  } else extra=`<div class="hint" style="margin-top:14px">Al registrarlo te llevamos a escoger su grupo y sus días. <b>Si es alumno que ya venía antes del sistema</b>, palomea abajo si ya pagó este mes: así no sale como pendiente y no se genera recibo.</div>`;
+  const mesA=mesActual(), prev=(d.pagosPrevios||[]).includes(mesA), tieneRec=a&&itemsActivos().some(i=>i.alumnoId===a.id&&i.mes===mesA);
+  const previos=`<div class="full card" style="box-shadow:none;padding:12px 14px;background:var(--bg2,#f5f5f7)"><div class="tiny muted" style="margin-bottom:8px"><b>Alumno que ya venía antes del sistema</b></div><div class="fgrid" style="margin:0">
+    ${tieneRec?`<div class="tiny muted full">${mesNombre(mesA)} ya está pagado con recibo.</div>`:`<label class="row full" style="gap:8px;cursor:pointer"><input type="checkbox" id="al_prev" ${prev?'checked':''}> Ya pagó ${mesNombre(mesA)} (antes de usar el sistema, sin recibo)</label>`}
+    <label class="f">Inscripción anual pagada hasta<input id="al_venc" class="in" type="date" value="${esc(d.vencAnual||'')}"></label></div></div>`;
   const body=`<div class="fgrid">
     <label class="f full">Nombre completo *<input id="al_nombre" class="in" value="${esc(d.nombre)}"></label>
     <label class="f">Fecha de nacimiento<input id="al_fnac" class="in" type="date" value="${esc(d.fechaNac)}"></label>
@@ -1215,28 +1221,29 @@ function alumnoModal(idOrObj,fromCobro){
     <label class="f">Tutor (mamá, papá…)<input id="al_tutor" class="in" value="${esc(d.tutor)}"></label>
     <label class="f">Teléfono / WhatsApp<input id="al_tel" class="in" inputmode="tel" value="${esc(d.telefono)}" placeholder="10 dígitos"></label>
     <label class="f full">Familia (para descuento de hermanos)<input id="al_fam" class="in" list="dl_fam" value="${esc(d.familia)}" placeholder="Ej. García López — igual en todos los hermanos"><datalist id="dl_fam">${familias.map(f=>`<option value="${esc(f)}">`).join('')}</datalist></label>
-    <label class="f full">Notas<textarea id="al_notas" class="in" rows="2">${esc(d.notas)}</textarea></label></div>${extra}`;
+    <label class="f full">Notas<textarea id="al_notas" class="in" rows="2">${esc(d.notas)}</textarea></label>${previos}</div>${extra}`;
   const foot = a ? `${a.telefono?`<button class="btn" onclick="window.open(waLink('${esc(a.telefono)}',''),'_blank')">${ico('wa')} WhatsApp</button>`:''}
       ${a.activo?`<button class="btn bad" onclick="bajaAlumno('${a.id}')">Dar de baja</button>`:`<button class="btn" onclick="reactivarAlumno('${a.id}')">Reactivar</button>`}
       <span class="spacer"></span><button class="btn" onclick="guardarAlumno('${a.id}');closeModal();cobrarNuevo('${a.id}')">Cobrar</button><button class="btn pri" onclick="if(guardarAlumno('${a.id}'))closeModal()">${ico('save')} Guardar</button>`
     : `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn pri" onclick="nuevoAlumnoGuardar(${fromCobro?'true':'false'})">${ico('save')} Registrar alumno</button>`;
   openModal(a?'Ficha del alumno':'Nuevo alumno',body,foot,!!a);
 }
-function leerAlumnoForm(){ return {diasSemana:num(val('al_dias'))||1,nombre:val('al_nombre').trim(),fechaNac:val('al_fnac'),nivel:val('al_nivel'),tutor:val('al_tutor').trim(),telefono:val('al_tel').trim(),familia:val('al_fam').trim(),notas:val('al_notas').trim()}; }
+function leerAlumnoForm(){ return {vencAnual:val('al_venc')||'',diasSemana:num(val('al_dias'))||1,nombre:val('al_nombre').trim(),fechaNac:val('al_fnac'),nivel:val('al_nivel'),tutor:val('al_tutor').trim(),telefono:val('al_tel').trim(),familia:val('al_fam').trim(),notas:val('al_notas').trim()}; }
 function guardarAlumno(id){
   const a=byId(DB.alumnos,id), f=leerAlumnoForm();
   if(!f.nombre){ toast('Escribe el nombre','bad'); return false; }
-  Object.assign(a,f); log('Editar alumno',a.nombre); commit(); renderView(); return true;
+  Object.assign(a,f); marcarPrevio(a); log('Editar alumno',a.nombre); commit(); renderView(); return true;
 }
 function nuevoAlumnoGuardar(fromCobro){
   const f=leerAlumnoForm(); if(!f.nombre){ toast('Escribe el nombre','bad'); return; }
   const dup=DB.alumnos.find(x=>x.nombre.trim().toLowerCase()===f.nombre.toLowerCase());
   if(dup && !confirm('Ya existe un alumno con ese nombre. ¿Registrar otro de todos modos?')) return;
-  const a={id:uid('A'),...f,doble:false,activo:true,alta:hoy(),vencAnual:'',creditoPrueba:0};
+  const a={id:uid('A'),...f,doble:false,activo:true,alta:hoy(),creditoPrueba:0,pagosPrevios:[]}; marcarPrevio(a);
   DB.alumnos.push(a); log('Nuevo alumno',a.nombre); commit(); closeModal(); toast('Alumno registrado','ok');
-  if(fromCobro || UI.view==='cobrar' || UI.view==='inicio'){ cobrarNuevo(a.id); } else renderView();
+  if(fromCobro || UI.view==='cobrar'){ cobrarNuevo(a.id); } else { const v=UI.view; cobrarHorario(a.id); C.volverVista=v; }
 }
-function acomodarEnHorario(id){ closeModal(); cobrarHorario(id); }
+function acomodarEnHorario(id){ const v=UI.view; closeModal(); cobrarHorario(id); if(v!=='cobrar') C.volverVista=v; }
+function marcarPrevio(a){ const el=$('#al_prev'); if(!el) return; const m=mesActual(); a.pagosPrevios=(a.pagosPrevios||[]).filter(x=>x!==m); if(el.checked) a.pagosPrevios.push(m); }
 function bajaAlumno(id){ const a=byId(DB.alumnos,id); if(!confirm(`¿Dar de baja a ${a.nombre}? Se libera su lugar en el grupo.`)) return; a.activo=false; quitarAsignaciones(a.id); log('Baja',a.nombre); commit(); closeModal(); renderView(); toast('Alumno dado de baja'); }
 function reactivarAlumno(id){ const a=byId(DB.alumnos,id); a.activo=true; log('Reactivar',a.nombre); commit(); alumnoModal(id); renderView(); }
 
@@ -2298,3 +2305,49 @@ function avisoModal(datos){
   openModal('Aviso de privacidad',avisoPrivacidadHTML(e),`${location.protocol.startsWith('http')?`<button class="btn" onclick="copiarAviso()">Copiar link</button><button class="btn" onclick="window.open(urlAviso(),'_blank')">Abrir para imprimir</button>`:''}<button class="btn pri" onclick="closeModal()">Cerrar</button>`,true);
 }
 async function copiarAviso(){ try{ await navigator.clipboard.writeText(urlAviso()); toast('Link copiado: ya lo puedes pegar en WhatsApp','ok'); }catch(e){ prompt('Copia el link:',urlAviso()); } }
+
+
+/* ============ IMPORTAR ALUMNOS QUE YA EXISTEN (desde Excel) ============ */
+const IMP_COLS=['Nombre','Fecha de nacimiento','Tutor','Teléfono','Familia','Nivel','Días por semana','Ya pagó este mes','Inscripción pagada hasta','Notas'];
+function importarAlumnosModal(){
+  openModal('Importar alumnos de Excel',`<p style="margin-top:0">Para pasar de una vez a todos los alumnos que ya vienen a la escuela.</p>
+    <ol class="muted" style="padding-left:18px;line-height:1.7"><li>Descarga la plantilla y llénala (una fila por alumno). También sirve un Excel suyo si tiene esos encabezados.</li><li>Súbela aquí. Antes de guardar te mostramos lo que se va a importar.</li><li>Después acomoda a cada alumno en su grupo desde su ficha (<b>Acomodar / cambiar de nivel</b>).</li></ol>
+    <div class="row"><button class="btn" onclick="plantillaAlumnos()">${ico('download')} Descargar plantilla</button><label class="btn pri">${ico('upload')} Subir Excel<input type="file" accept=".xlsx" hidden onchange="leerImportacion(this)"></label></div><div id="impPrev"></div>`,'',true);
+}
+async function plantillaAlumnos(){
+  try{ await cargarExcelJS(); }catch(e){ toast(e.message,'bad'); return; }
+  const wb=new ExcelJS.Workbook(), ws=wb.addWorksheet('Alumnos');
+  ws.addRow(IMP_COLS); ws.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}}; ws.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF0058B9'}};
+  ws.addRow(['Ana Pérez López','2018-03-14','Laura López','3312345678','Pérez López','Principiantes',2,'Sí','2027-08-31','Ejemplo: borra esta fila']);
+  [26,18,22,14,18,16,14,16,22,30].forEach((w,i)=>ws.getColumn(i+1).width=w);
+  descargarBlob(new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'Plantilla_alumnos.xlsx');
+}
+function celdaTxt(v){ if(v==null) return ''; if(v instanceof Date) return isoDate(new Date(v.getTime()+v.getTimezoneOffset()*6e4)); if(typeof v==='object'){ if(v.text) return String(v.text); if(v.result!=null) return celdaTxt(v.result); if(v.richText) return v.richText.map(x=>x.text).join(''); } return String(v).trim(); }
+function fechaImp(s){ s=String(s||'').trim(); if(!s) return ''; let m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if(m) return `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`; m=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/); if(m){ const y=m[3].length===2?'20'+m[3]:m[3]; return `${y}-${pad(+m[2])}-${pad(+m[1])}`; } return ''; }
+let IMP=[];
+async function leerImportacion(inp){
+  const f=inp.files[0]; if(!f) return;
+  try{ await cargarExcelJS(); }catch(e){ toast(e.message,'bad'); return; }
+  const wb=new ExcelJS.Workbook(); try{ await wb.xlsx.load(await f.arrayBuffer()); }catch(e){ toast('No se pudo leer el archivo. Guárdalo como .xlsx','bad'); return; }
+  const ws=wb.worksheets[0]; const head=[]; ws.getRow(1).eachCell({includeEmpty:true},(c,i)=>head[i]=celdaTxt(c.value).toLowerCase());
+  const col=n=>{ const k=n.toLowerCase(); let i=head.findIndex(h=>h===k); if(i<0) i=head.findIndex(h=>h&&h.startsWith(k.split(' ')[0])); return i; };
+  const ix={nom:col('Nombre'),fnac:col('Fecha de nacimiento'),tut:col('Tutor'),tel:col('Teléfono'),fam:col('Familia'),niv:col('Nivel'),dias:col('Días por semana'),pago:col('Ya pagó este mes'),venc:col('Inscripción pagada hasta'),notas:col('Notas')};
+  if(ix.nom<0){ toast('El Excel debe tener una columna "Nombre"','bad'); return; }
+  const existentes=new Set(DB.alumnos.map(a=>a.nombre.trim().toLowerCase())); IMP=[];
+  ws.eachRow((row,r)=>{ if(r===1) return; const g=i=>i>0?celdaTxt(row.getCell(i).value):'';
+    const nombre=g(ix.nom); if(!nombre||/borra esta fila/i.test(g(ix.notas))) return;
+    const nv=g(ix.niv), nivel=niveles().find(n=>n.toLowerCase()===nv.toLowerCase())||'';
+    IMP.push({nombre,fechaNac:fechaImp(g(ix.fnac)),tutor:g(ix.tut),telefono:g(ix.tel).replace(/[^\d+]/g,''),familia:g(ix.fam),nivel,diasSemana:Math.min(5,Math.max(1,num(g(ix.dias))||1)),pagado:/^(s[ií]|si|x|1|true|pagado)$/i.test(g(ix.pago)),vencAnual:fechaImp(g(ix.venc)),notas:g(ix.notas),dup:existentes.has(nombre.toLowerCase())});
+  });
+  const nuevos=IMP.filter(x=>!x.dup);
+  $('#impPrev').innerHTML=`<h3 style="margin:18px 0 8px">Se van a importar ${nuevos.length} alumno(s)${IMP.length-nuevos.length?` · ${IMP.length-nuevos.length} ya existían y se saltan`:''}</h3>
+    <div class="tw" style="max-height:300px"><table class="t"><thead><tr><th>Nombre</th><th>Tutor / teléfono</th><th>Nivel</th><th class="c">Días</th><th>${mesNombre(mesActual())}</th></tr></thead><tbody>${IMP.map(x=>`<tr style="${x.dup?'opacity:.45':''}"><td><b>${esc(x.nombre)}</b>${x.dup?' <span class="pill gray">ya existe</span>':''}</td><td>${esc(x.tutor||'—')}<div class="tiny muted">${esc(x.telefono)}</div></td><td>${esc(x.nivel||'—')}</td><td class="c">${x.diasSemana}</td><td>${x.pagado?'<span class="pill ok">Pagado</span>':'<span class="tiny muted">Pendiente</span>'}</td></tr>`).join('')}</tbody></table></div>
+    <div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn pri" ${nuevos.length?'':'disabled'} onclick="confirmarImportacion()">${ico('save')} Importar ${nuevos.length} alumno(s)</button></div>`;
+  inp.value='';
+}
+function confirmarImportacion(){
+  const m=mesActual(), nuevos=IMP.filter(x=>!x.dup);
+  nuevos.forEach(x=>DB.alumnos.push({id:uid('A'),nombre:x.nombre,fechaNac:x.fechaNac,tutor:x.tutor,telefono:x.telefono,familia:x.familia,nivel:x.nivel,diasSemana:x.diasSemana,notas:x.notas,doble:false,activo:true,alta:hoy(),vencAnual:x.vencAnual,creditoPrueba:0,pagosPrevios:x.pagado?[m]:[]}));
+  log('Importar alumnos',`${nuevos.length} alumnos`); commit(); closeModal(); IMP=[]; UI.alFiltro='todos'; go('alumnos');
+  toast(`${nuevos.length} alumno(s) importado(s). Ahora acomódalos en su grupo desde su ficha.`,'ok');
+}
