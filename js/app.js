@@ -573,29 +573,6 @@ function ticketNominaResumen(q){
   y+=7; txt(doc,'TOTAL NÓMINA',150,y,{size:11,bold:true}); txt(doc,money(sum(rows,'total')),W-M-1,y,{size:12,bold:true,align:'right',color:AZUL});
   return docWrap(doc);
 }
-// Hojas de firmas por maestro (carta horizontal)
-function hojasFirmasPDF(mes,soloMaestro){
-  const doc=jsPDFnew({unit:'mm',format:'letter',orientation:'landscape'}); const W=279, M=10; let first=true;
-  DB.maestros.filter(m=>m.activo&&(!soloMaestro||m.id===soloMaestro)).forEach(m=>{
-    const cs=DB.clases.filter(c=>maestroDe(c,mes)===m.id && alumnosDeClase(c.id).length).sort((a,b)=>a.dia-b.dia||a.hora.localeCompare(b.hora));
-    if(!cs.length) return;
-    if(!first) doc.addPage(); first=false;
-    txt(doc,cfg('nombre'),M,M+5,{bold:true,size:12}); txt(doc,`Hoja de firmas · ${m.nombre} · ${mesNombre(mes)}`,M,M+11,{size:10,color:AZUL,bold:true});
-    let y=M+18; const cw=[34,48,95], dx=M+cw[0]+cw[1]+cw[2], bw=(W-M-dx)/5;
-    doc.setFillColor(242,242,247); doc.rect(M,y,W-2*M,7,'F');
-    txt(doc,'Día y hora',M+2,y+5,{bold:true,size:8,color:AZUL}); txt(doc,'Clase',M+cw[0]+2,y+5,{bold:true,size:8,color:AZUL}); txt(doc,'Alumnos',M+cw[0]+cw[1]+2,y+5,{bold:true,size:8,color:AZUL}); txt(doc,'Fechas (firma del maestro en cada clase dada)',dx+2,y+5,{bold:true,size:8,color:AZUL});
-    y+=7;
-    cs.forEach(c=>{ const al=alumnosDeClase(c.id).map(a=>a.nombre).join(', '); const h=Math.max(12,doc.splitTextToSize(al,cw[2]-4).length*3.6+5);
-      if(y+h>205){ doc.addPage(); y=M+10; }
-      doc.setDrawColor(190); doc.setLineWidth(0.2); doc.rect(M,y,W-2*M,h);
-      txt(doc,`${DIAS_L[c.dia]} ${hora12(c.hora)}`,M+2,y+5,{size:8.5,bold:true}); txt(doc,claseNombre(c),M+cw[0]+2,y+5,{size:8.5,maxWidth:cw[1]-4}); txt(doc,al,M+cw[0]+cw[1]+2,y+5,{size:7.8,maxWidth:cw[2]-4});
-      fechasDelMes(mes,c.dia).forEach((d,i)=>{ const x=dx+i*bw; doc.rect(x,y,bw,h); txt(doc,String(d),x+2,y+4,{size:7,color:GRIS}); });
-      y+=h; });
-  });
-  if(first) txt(doc,'No hay clases con alumnos este mes',20,20,{size:12});
-  descargarBlob(doc.output('blob'),`Hojas_firmas_${soloMaestro?nombreMaestro(soloMaestro).replace(/\s+/g,'_')+'_':''}${mes}.pdf`);
-}
-
 /* ============ ICONOS ============ */
 const IC = {
   suple:'<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
@@ -1392,7 +1369,7 @@ function horarioSemana(){
   const als=new Set(); let libres=0; cls.forEach(c=>{ const al=alumnosDeClase(c.id); al.forEach(a=>als.add(a.id)); libres+=Math.max(0,num(c.cupo)-al.length); });
   return `<div class="row" style="margin-bottom:12px">${chipsMaestros(m.id,'hmSel')}<span class="spacer"></span><button class="btn sm" onclick="UI.hm.mes=mesSumar('${mes}',-1);renderView()">‹</button><b>${mesNombre(mes)}</b><button class="btn sm" onclick="UI.hm.mes=mesSumar('${mes}',1);renderView()">›</button></div>
   <div class="row" style="margin-bottom:12px;gap:8px"><span class="pill gray" style="font-size:13px;padding:5px 12px">Viene: ${esc(dispBonita(m))}</span><span class="pill gray" style="font-size:13px;padding:5px 12px">Da: ${esc((m.tipos||[]).map(t=>t==='Bebés'?'Bebé':t).join(', ')||'—')}</span><span class="pill pri" style="font-size:13px;padding:5px 12px">${als.size} alumnos · ${libres} lugares libres</span><span class="spacer"></span>
-    <button class="btn" onclick="hojasFirmasPDF('${mes}','${m.id}')">${ico('pdf')} Hoja de firmas</button>${esAdmin()?`<button class="btn" onclick="expedienteModal('${m.id}')">${ico('file')} Historial y nóminas</button>`:''}<button class="btn pri" onclick="UI.am.maestro='${m.id}';amReset();go('armar')">${ico('edit')} Editar horario</button></div>
+    ${esAdmin()?`<button class="btn" onclick="expedienteModal('${m.id}')">${ico('file')} Historial y nóminas</button>`:''}<button class="btn pri" onclick="UI.am.maestro='${m.id}';amReset();go('armar')">${ico('edit')} Editar horario</button></div>
   ${cls.length?`<div class="card" style="padding:12px;overflow-x:auto">${semanaGrid(m,mes,'ver')}</div>${LEYENDA()}<p class="tiny muted">Clic en una clase para ver la lista, cambiar a un alumno de grupo o de nivel, o inscribir a alguien en un lugar libre.</p>`
     :`<div class="card guia"><div class="gnum">2</div><div><h2>${esc(m.nombre)} todavía no tiene clases</h2><p class="muted">Ponle sus grupos, bebés o particulares en Armar horario.</p><button class="btn pri lg" onclick="UI.am.maestro='${m.id}';amReset();go('armar')">Armar su horario</button></div></div>`}`;
 }
