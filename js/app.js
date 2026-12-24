@@ -85,7 +85,7 @@ function datosIniciales(){
   return {
     config:{
       nombre:'Escuela de Natación Flaunder', direccion:'Calle y número, Colonia, Ciudad', telefono:'33 0000 0000', redes:'', leyenda:'¡Gracias por nadar con nosotros! Conserve este recibo.', logo:'',
-      diaLimite:5, factorDoble:2, precioAnual:500, precioPrueba:150, descontarPrueba:true, fondoDefault:500,
+      diaLimite:5, factorDoble:2, precioAnual:500, precioPrueba:150, descontarPrueba:true, fondoDefault:500, fondoTiendaDefault:200,
       suelta_grupo:180, suelta_bebes:180, suelta_adolescentes:180, suelta_adultos:180, suelta_particular:300,
       tarifa_grupo:60, tarifa_bebes:50, tarifa_adolescentes:60, tarifa_adultos:60, tarifa_particular:120,
       dur_grupo:40, dur_bebes:20, dur_adolescentes:50, dur_adultos:50, dur_particular:30,
@@ -411,14 +411,15 @@ function resumenTurno(tid){
   const porUsuario={}; recs.forEach(r=>{ porUsuario[r.usuario]=porUsuario[r.usuario]||{n:0,monto:0}; porUsuario[r.usuario].n++; porUsuario[r.usuario].monto+=num(r.total); });
   const salidas=DB.gastos.filter(g=>g.turnoId===tid && g.deCaja);
   const descuentos=sum(recs,'descuento')+sum(recs,'credito');
-  const esperadoInsc=num(tr.fondoInsc)+porMetodo.Efectivo-sum(salidas,'monto');
+  const salInsc=salidas.filter(g=>g.cajaDe!=='tienda'), salTienda=salidas.filter(g=>g.cajaDe==='tienda');
+  const esperadoInsc=num(tr.fondoInsc)+porMetodo.Efectivo-sum(salInsc,'monto');
   const vts=DB.ventasTienda.filter(v=>v.turnoId===tid && v.estado!=='Cancelado');
   const tMet={}; METODOS.forEach(m=>tMet[m]=sum(vts.filter(v=>v.metodo===m),'importe'));
   const prods={}; vts.forEach(v=>{ prods[v.producto]=prods[v.producto]||{n:0,monto:0}; prods[v.producto].n+=num(v.cantidad); prods[v.producto].monto+=num(v.importe); });
   const tUsr={}; vts.forEach(v=>{ tUsr[v.usuario]=(tUsr[v.usuario]||0)+num(v.importe); });
-  const esperadoTienda=num(tr.fondoTienda)+tMet.Efectivo;
-  const esperado=num(tr.fondoInsc)+num(tr.fondoTienda)+porMetodo.Efectivo+tMet.Efectivo-sum(salidas,'monto');
-  return {esperado,tr,recs,items,porMetodo,porConcepto,porUsuario,salidas,descuentos,esperadoInsc,totalInsc:sum(recs,'total'),vts,tMet,prods,tUsr,esperadoTienda,totalTienda:sum(vts,'importe'),nVentas:new Set(vts.map(v=>v.folio)).size};
+  const esperadoTienda=num(tr.fondoTienda)+tMet.Efectivo-sum(salTienda,'monto');
+  const esperado=esperadoInsc+esperadoTienda;
+  return {esperado,salInsc,salTienda,tr,recs,items,porMetodo,porConcepto,porUsuario,salidas,descuentos,esperadoInsc,totalInsc:sum(recs,'total'),vts,tMet,prods,tUsr,esperadoTienda,totalTienda:sum(vts,'importe'),nVentas:new Set(vts.map(v=>v.folio)).size};
 }
 function difTxt(d){ return Math.abs(d)<0.005?'Cuadra exacto':(d>0?'SOBRANTE':'FALTANTE'); }
 
@@ -433,26 +434,32 @@ function ticketCorte(tid){
   CONCEPTOS.forEach(c=>{ const v=R.porConcepto[c]; if(v.n) t.lr(`  ${c} × ${v.n}`,money(v.monto),{size:8}); });
   if(R.descuentos) t.lr('  Descuentos aplicados','-'+money(R.descuentos),{size:8});
   t.lr('Total inscripciones',money(R.totalInsc),{bold:true});
+  cuadreTicket(t,tr,'Insc',R.porMetodo,R.salInsc,R.esperadoInsc);
   t.sep().text('TIENDITA',{bold:true});
   const ps=Object.entries(R.prods); if(!ps.length) t.text('Sin ventas',{size:8});
   ps.sort((a,b)=>b[1].monto-a[1].monto).forEach(([p,v])=>t.lr(`${v.n} × ${p}`,money(v.monto),{size:8}));
   t.lr(`Total tiendita (${R.nVentas} venta${R.nVentas===1?'':'s'})`,money(R.totalTienda),{bold:true});
+  cuadreTicket(t,tr,'Tienda',R.tMet,R.salTienda,R.esperadoTienda);
   t.sep().text('TOTAL DEL TURNO',{bold:true});
   METODOS.forEach(m=>t.lr(m,money(R.porMetodo[m]+R.tMet[m])));
   t.lr('Total vendido',money(R.totalInsc+R.totalTienda),{bold:true,size:10});
-  t.sep().text('EFECTIVO EN CAJA',{bold:true});
-  t.lr('Fondo inicial',money(num(tr.fondoInsc)+num(tr.fondoTienda))).lr('+ Efectivo inscripciones',money(R.porMetodo.Efectivo)).lr('+ Efectivo tiendita',money(R.tMet.Efectivo));
-  R.salidas.forEach(s=>t.lr('- '+s.concepto,money(s.monto),{size:8}));
-  t.lr('Debe haber en caja',money(R.esperado),{bold:true,size:10});
-  if(tr.estado==='Cerrado'){ const c=num(tr.contadoInsc)+num(tr.contadoTienda), d=num(tr.difInsc)+num(tr.difTienda); t.lr('Contado',money(c),{bold:true}); t.lr(difTxt(d),money(Math.abs(d)),{bold:true,size:11}); }
+
   if(R.recs.length){ t.sep().text('RECIBOS',{bold:true}); R.recs.forEach(r=>t.lr(`${r.folio} ${r.alumno} (${r.metodo.slice(0,4)}.)`,money(r.total),{size:7.5})); }
   if(tr.notas) t.sep().text('Notas: '+tr.notas,{size:8});
   t.firma(tr.cerro||tr.usuario);
   return t;
 }
+function cuadreTicket(t,tr,k,met,sal,esp){
+  const nom=k==='Insc'?'inscripciones':'tiendita';
+  t.text(`Efectivo en la caja de ${nom}`,{bold:true,size:8.5});
+  t.lr('  Fondo inicial',money(tr['fondo'+k]),{size:8}).lr('  + Efectivo cobrado',money(met.Efectivo),{size:8});
+  sal.forEach(s=>t.lr('  - '+s.concepto,money(s.monto),{size:8}));
+  t.lr('  Debe haber',money(esp),{bold:true});
+  if(tr.estado==='Cerrado' && tr['contado'+k]!==''&&tr['contado'+k]!=null){ const d=num(tr['dif'+k]); t.lr('  Contado',money(tr['contado'+k]),{bold:true}); t.lr('  '+difTxt(d),money(Math.abs(d)),{bold:true,size:10}); }
+}
 function nombreCorte(tr){ return `Corte_${tr.fecha}_${tr.turno}.pdf`; }
 function textoInformeDia(tr){ const R=resumenTurno(tr.id), d=num(tr.difInsc)+num(tr.difTienda);
-  return `*Informe del día · ${cfg('nombre')}*\n${DIAS_L[new Date(tr.fecha+'T12:00').getDay()||7]} ${fechaBonita(tr.fecha)} · turno ${String(tr.turno).toLowerCase()}\n\nInscripciones: ${money(R.totalInsc)} (${R.recs.length} recibos)\nTiendita: ${money(R.totalTienda)}\n*Total: ${money(R.totalInsc+R.totalTienda)}*\nEfectivo en caja: ${money(num(tr.contadoInsc)+num(tr.contadoTienda))} · ${difTxt(d)}${Math.abs(d)>0.004?' '+money(Math.abs(d)):''}\nCerró: ${tr.cerro||tr.usuario}`; }
+  return `*Informe del día · ${cfg('nombre')}*\n${DIAS_L[new Date(tr.fecha+'T12:00').getDay()||7]} ${fechaBonita(tr.fecha)} · turno ${String(tr.turno).toLowerCase()}\n\nInscripciones: ${money(R.totalInsc)} (${R.recs.length} recibos)\nTiendita: ${money(R.totalTienda)}\n*Total: ${money(R.totalInsc+R.totalTienda)}*\nCaja de inscripciones: ${money(tr.contadoInsc)} · ${difTxt(num(tr.difInsc))}${Math.abs(num(tr.difInsc))>0.004?' '+money(Math.abs(num(tr.difInsc))):''}\nCaja de tiendita: ${money(tr.contadoTienda)} · ${difTxt(num(tr.difTienda))}${Math.abs(num(tr.difTienda))>0.004?' '+money(Math.abs(num(tr.difTienda))):''}\nCerró: ${tr.cerro||tr.usuario}`; }
 function mandarInformeDia(tid){ const tr=byId(DB.turnos,tid); compartirPDF(ticketCorte(tid),nombreCorte(tr),textoInformeDia(tr),cfg('waDueno'),'el informe'); }
 
 /* ============ PDF HOJA (carta / media carta) ============ */
@@ -480,8 +487,8 @@ function ticketRecibo(folio){
   doc.setDrawColor(...AZUL); doc.setLineWidth(0.6); doc.line(M,M+23,W-M,M+23);
   // Alumno
   let y=M+30;
-  txt(doc,'ALUMNO',M,y,{size:7,color:GRIS,bold:true}); txt(doc,'PAPÁ / MAMÁ / TUTOR',100,y,{size:7,color:GRIS,bold:true}); txt(doc,'TELÉFONO',165,y,{size:7,color:GRIS,bold:true});
-  y+=5.5; txt(doc,r.alumno,M,y,{bold:true,size:12,maxWidth:86}); txt(doc,a.tutor||'—',100,y,{size:10,maxWidth:62}); txt(doc,a.telefono||'—',165,y,{size:10});
+  txt(doc,'ALUMNO',M,y,{size:7,color:GRIS,bold:true}); txt(doc,!a.tutor?'':'PAPÁ / MAMÁ / TUTOR',100,y,{size:7,color:GRIS,bold:true}); txt(doc,'TELÉFONO',165,y,{size:7,color:GRIS,bold:true});
+  y+=5.5; txt(doc,r.alumno,M,y,{bold:true,size:12,maxWidth:86}); txt(doc,a.tutor||'',100,y,{size:10,maxWidth:62}); txt(doc,a.telefono||'—',165,y,{size:10});
   // Horario
   const mens=items.find(i=>i.horario && i.mes);
   y+=8;
@@ -797,7 +804,7 @@ async function compartirPDFs(lista,texto,tel,que){
 function whatsRecibo(folio){
   const r=DB.recibos.find(x=>x.folio===folio), a=byId(DB.alumnos,r.alumnoId)||{};
   const its=DB.reciboItems.filter(i=>i.folio===folio).map(i=>`• ${i.concepto}${i.mes?' '+mesNombre(i.mes):''}: ${money(i.precio)}`).join('\n');
-  const msg=`Hola${a.tutor?' '+a.tutor.split(' ')[0]:''}, le compartimos el recibo de pago de *${a.nombre||r.alumno}* en ${cfg('nombre')}.\n\nFolio: ${folio}\n${its}\n*Total: ${money(r.total)}* (${r.metodo})\n\n¡Gracias!`;
+  const msg=a.adulto&&!a.tutor?`Hola ${a.nombre.split(' ')[0]}, le compartimos su recibo de pago en ${cfg('nombre')}.\n\nFolio: ${folio}\n${its}\n*Total: ${money(r.total)}* (${r.metodo})\n\n¡Gracias!`:`Hola${a.tutor?' '+a.tutor.split(' ')[0]:''}, le compartimos el recibo de pago de *${a.nombre||r.alumno}* en ${cfg('nombre')}.\n\nFolio: ${folio}\n${its}\n*Total: ${money(r.total)}* (${r.metodo})\n\n¡Gracias!`;
   compartirPDF(ticketRecibo(folio),`Recibo_${folio}.pdf`,msg,a.telefono,'el recibo');
 }
 async function compartirPDF(t,nombre,texto,tel,que){
@@ -823,7 +830,7 @@ function verPDF(t,nombre){ let blob; try{ blob=pdfBlob(t); }catch(e){ toast('No 
    Cada hermano lleva su propio recibo y folio; el WhatsApp sale en un solo mensaje. */
 let C = null;
 function kidNuevo(pref){ const ns=NIVELES_TIPO('Grupo'); return Object.assign({nombre:'',fechaNac:'',tipo:'Grupo',nivel:ns[0]||'',sel:{},doble:false,anual:true,precioMens:null},pref||{}); }
-function cobrarReset(){ C={modo:null,mes:mesActual(),metodo:'Efectivo',recibido:'',referencia:'',q:'',fam:{tutor:'',telefono:''},kids:[kidNuevo()],ids:[],xm:{},otroA:null,otroNuevo:null,otros:[]}; }
+function cobrarReset(){ C={adulto:false,modo:null,mes:mesActual(),metodo:'Efectivo',recibido:'',referencia:'',q:'',fam:{tutor:'',telefono:''},kids:[kidNuevo()],ids:[],xm:{},otroA:null,otroNuevo:null,otros:[]}; }
 function cobrarNuevo(alumnoId,prefill){
   cobrarReset();
   if(alumnoId){ cMens(alumnoId,true); }
@@ -902,24 +909,42 @@ function cobrarInicio(){
 }
 
 /* ---------- 1) alumno nuevo + hermanos ---------- */
+/* Inscribir: primero el contacto (quien paga), luego cada persona que se inscribe con su tipo */
+const QUE=[['bebe','Bebé','Bebés'],['nino','Niño o niña','Grupo'],['adol','Adolescente','Adolescentes'],['adulto','Adulto','Adultos']];
+function quePorTipo(t){ const q=QUE.find(x=>x[2]===t); return q?q[0]:'nino'; }
+function cQue(i,q){ const k=C.kids[i], t=(QUE.find(x=>x[0]===q)||QUE[1])[2]; k.que=q; k.tipo=t; k.nivel=NIVELES_TIPO(t)[0]||''; k.sel={}; k.precioMens=null; renderView(); }
+function cContacto(on){
+  const i=C.kids.findIndex(k=>k.esContacto);
+  if(on&&i<0){ const vacio=C.kids.length===1&&!C.kids[0].nombre.trim()&&!Object.keys(C.kids[0].sel).length;
+    const k=kidNuevo({nombre:C.fam.tutor,esContacto:true,que:'adulto',tipo:'Adultos',nivel:NIVELES_TIPO('Adultos')[0]||''});
+    if(vacio) C.kids=[k]; else C.kids.unshift(k); }
+  if(!on&&i>=0){ C.kids.splice(i,1); if(!C.kids.length) C.kids=[kidNuevo()]; }
+  renderView();
+}
 function pantallaNuevo(){
-  return `<section class="card"><h2 style="margin-bottom:12px">Mamá o papá</h2>
-    <div class="fgrid"><label class="f">Nombre<input class="in" value="${esc(C.fam.tutor)}" placeholder="Ej. Laura López" oninput="C.fam.tutor=this.value"></label>
-    <label class="f">WhatsApp<input class="in" inputmode="tel" value="${esc(C.fam.telefono)}" placeholder="10 dígitos" oninput="C.fam.telefono=this.value"></label></div></section>
+  const yo=C.kids.some(k=>k.esContacto);
+  return `<section class="card"><h2 style="margin-bottom:4px">¿Quién es el contacto?</h2><p class="tiny muted" style="margin:0 0 12px">La persona que paga y a la que le llegan los recibos y avisos (mamá, papá, o el mismo alumno si es adulto).</p>
+    <div class="fgrid"><label class="f">Nombre<input class="in" value="${esc(C.fam.tutor)}" placeholder="Ej. Laura López" oninput="C.fam.tutor=this.value;const k=C.kids.find(x=>x.esContacto);if(k){k.nombre=this.value;const n=$('#k'+C.kids.indexOf(k)+'_nom');if(n)n.value=this.value;paintCobro();}"></label>
+    <label class="f">WhatsApp<input class="in" inputmode="tel" value="${esc(C.fam.telefono)}" placeholder="10 dígitos" oninput="C.fam.telefono=this.value"></label>
+    <label class="check full"><input type="checkbox" ${yo?'checked':''} onchange="cContacto(this.checked)"> Esta persona también se inscribe a clases</label></div></section>
   ${C.kids.map((k,i)=>bloqueKid(k,i)).join('')}
-  <button class="btn agregar" onclick="agregarHermano()">${ico('plus')} Agregar hermano</button>
+  <button class="btn agregar" onclick="agregarHermano()">${ico('plus')} Agregar otra persona de la familia</button>
   ${mesSelector()}`;
 }
 function bloqueKid(k,i){
-  return `<section class="card kid"><div class="card-h"><h2>${C.kids.length>1?`Alumno ${i+1}${i>0?' <span class="muted" style="font-weight:500;font-size:15px">· hermano</span>':''}`:'Alumno'}</h2>${i>0?`<button class="x-btn" title="Quitar" onclick="C.kids.splice(${i},1);renderView()">×</button>`:''}</div>
-    <div class="fgrid" style="margin-bottom:14px"><label class="f">Nombre completo<input id="k${i}_nom" class="in" value="${esc(k.nombre)}" placeholder="Nombre y apellidos" oninput="C.kids[${i}].nombre=this.value;paintCobro()"></label>
-    <label class="f">Fecha de nacimiento<input class="in" type="date" value="${esc(k.fechaNac)}" onchange="C.kids[${i}].fechaNac=this.value"></label></div>
+  const n=C.kids.length, tit=k.esContacto?'El contacto':(n>1?`Persona ${i+1}`:'Quién se inscribe');
+  return `<section class="card kid"><div class="card-h"><h2>${tit}${k.esContacto?' <span class="muted" style="font-weight:500;font-size:15px">· también toma clases</span>':''}</h2>${n>1?`<button class="x-btn" title="Quitar" onclick="${k.esContacto?'cContacto(false)':`C.kids.splice(${i},1);renderView()`}">×</button>`:''}</div>
+    <div class="fgrid" style="margin-bottom:12px"><label class="f">Nombre completo<input id="k${i}_nom" class="in" value="${esc(k.nombre)}" placeholder="Nombre y apellidos" ${k.esContacto?'disabled title="Es el mismo nombre del contacto"':''} oninput="C.kids[${i}].nombre=this.value;paintCobro()"></label>
+    <label class="f">Fecha de nacimiento${k.que==='adulto'?' (opcional)':''}<input class="in" type="date" value="${esc(k.fechaNac)}" onchange="C.kids[${i}].fechaNac=this.value"></label></div>
+    ${k.esContacto?'':`<div class="tiny" style="font-weight:600;color:var(--ink2);margin-bottom:6px">¿Qué es?</div><div class="seg" style="margin-bottom:14px">${QUE.map(([q,t])=>`<button class="${(k.que||quePorTipo(k.tipo))===q?'on':''}" onclick="cQue(${i},'${q}')">${t}</button>`).join('')}</div>`}
+    <div class="tiny" style="font-weight:600;color:var(--ink2);margin-bottom:6px">Su clase</div>
     ${selectorClases(k,i,null)}
     <label class="check tiny" style="margin-top:10px"><input type="checkbox" ${k.doble?'checked':''} onchange="C.kids[${i}].doble=this.checked;C.kids[${i}].precioMens=null;renderView()"> Clase doble (paga tiempo doble)</label></section>`;
 }
 function agregarHermano(){
-  const p=C.kids[C.kids.length-1];
-  C.kids.push(kidNuevo({nombre:apellidos(C.kids[0].nombre)?' '+apellidos(C.kids[0].nombre):'',tipo:p.tipo,nivel:p.nivel,anual:true}));
+  const p=C.kids.filter(k=>!k.esContacto).slice(-1)[0]||{que:'nino',tipo:'Grupo',nivel:NIVELES_TIPO('Grupo')[0]||''};
+  const base=(C.kids.find(k=>!k.esContacto&&k.nombre.trim())||C.kids[0]).nombre;
+  C.kids.push(kidNuevo({nombre:apellidos(base)?' '+apellidos(base):'',que:p.que||quePorTipo(p.tipo),tipo:p.tipo,nivel:p.nivel,anual:true}));
   renderView(); setTimeout(()=>{ const n=$('#k'+(C.kids.length-1)+'_nom'); if(n){ n.focus(); n.setSelectionRange(0,0); n.scrollIntoView({block:'center',behavior:'smooth'}); } },40);
 }
 /* tabla de días y horas; i = índice del hermano (o null), a = alumno ya existente */
@@ -1082,7 +1107,7 @@ function asideRecibo(){
 }
 function puedeCobrar(){
   const cs=cuentas(); if(!cs.length) return false;
-  if(C.modo==='nuevo') return C.kids.every(k=>k.nombre.trim()) && cs.some(c=>c.K.rows.length);
+  if(C.modo==='nuevo') return C.kids.every(k=>(k.esContacto?C.fam.tutor:k.nombre).trim()) && cs.some(c=>c.K.rows.length);
   if(C.modo==='mens') return cs.some(c=>c.K.rows.length);
   if(C.modo==='otro') return (C.otroA||(C.otroNuevo&&C.otroNuevo.nombre.trim())) && C.otros.length>0;
   return false;
@@ -1102,15 +1127,15 @@ function validarCupos(){ // dos hermanos no pueden ocupar el último lugar
   return true;
 }
 function crearAlumnosNuevos(){
-  const fam=C.kids.length>1?(apellidos(C.kids[0].nombre)||C.fam.tutor.trim()):'';
+  const fam=C.kids.length>1?(apellidos((C.kids.find(k=>!k.esContacto)||C.kids[0]).nombre)||C.fam.tutor.trim()):'';
   for(const k of C.kids){ const dup=DB.alumnos.find(x=>x.nombre.trim().toLowerCase()===k.nombre.trim().toLowerCase()); if(dup && !confirm(`Ya existe “${dup.nombre}”. ¿Registrar otro alumno con el mismo nombre?`)) return null; }
   return C.kids.map(k=>{
-    const a={id:uid('A'),nombre:k.nombre.trim(),fechaNac:k.fechaNac,tutor:C.fam.tutor.trim(),telefono:C.fam.telefono.trim(),familia:fam,nivel:k.nivel||'',diasSemana:0,doble:false,activo:true,alta:hoy(),vencAnual:'',creditoPrueba:0,notas:''};
+    const a={id:uid('A'),adulto:(k.que||quePorTipo(k.tipo))==='adulto',nombre:(k.esContacto?C.fam.tutor:k.nombre).trim(),fechaNac:k.fechaNac,tutor:k.esContacto?'':C.fam.tutor.trim(),telefono:C.fam.telefono.trim(),familia:fam,nivel:k.nivel||'',diasSemana:0,doble:false,activo:true,alta:hoy(),vencAnual:'',creditoPrueba:0,notas:''};
     DB.alumnos.push(a); log('Nuevo alumno',a.nombre); asignarClases(a,k); return a;
   });
 }
 function soloApartar(){
-  if(!C.kids.every(k=>k.nombre.trim())){ toast('Escribe el nombre de cada alumno','bad'); return; }
+  if(!C.kids.every(k=>(k.esContacto?C.fam.tutor:k.nombre).trim())){ toast('Escribe el nombre de cada alumno','bad'); return; }
   if(!validarCupos()) return;
   const as=crearAlumnosNuevos(); if(!as) return;
   commit(); toast(`Listo: ${as.map(a=>nombreCorto(a.nombre)).join(', ')} ${as.length>1?'quedaron':'quedó'} apartado${as.length>1?'s':''} (en lápiz). Deben pagar antes del día ${cfg('diaLimite')}.`,'ok');
@@ -1218,7 +1243,7 @@ function alumnoModal(idOrObj,fromCobro){
     <label class="f">Fecha de nacimiento<input id="al_fnac" class="in" type="date" value="${esc(d.fechaNac)}"></label>
     <label class="f">Nivel<select id="al_nivel" class="in"><option value="">—</option>${niveles().map(n=>`<option ${d.nivel===n?'selected':''}>${esc(n)}</option>`).join('')}</select></label>
     <label class="f">Días por semana que va a pagar<select id="al_dias" class="in">${[1,2,3,4,5].map(n=>`<option ${num(d.diasSemana||2)===n?'selected':''}>${n}</option>`).join('')}</select></label><div></div>
-    <label class="f">Tutor (mamá, papá…)<input id="al_tutor" class="in" value="${esc(d.tutor)}"></label>
+    <label class="f">Tutor (mamá, papá…)<input id="al_tutor" class="in" value="${esc(d.tutor)}" placeholder="Si es adulto, déjalo vacío"></label>
     <label class="f">Teléfono / WhatsApp<input id="al_tel" class="in" inputmode="tel" value="${esc(d.telefono)}" placeholder="10 dígitos"></label>
     <label class="f full">Familia (para descuento de hermanos)<input id="al_fam" class="in" list="dl_fam" value="${esc(d.familia)}" placeholder="Ej. García López — igual en todos los hermanos"><datalist id="dl_fam">${familias.map(f=>`<option value="${esc(f)}">`).join('')}</datalist></label>
     <label class="f full">Notas<textarea id="al_notas" class="in" rows="2">${esc(d.notas)}</textarea></label>${previos}</div>${extra}`;
@@ -1259,8 +1284,9 @@ function textoRecordatorio(f,mes){
   const dif=Math.round((fl-h)/864e5), fecha=`${lim} de ${MESES[m-1].toLowerCase()}`;
   const cuando=dif===1?`mañana, ${fecha},`:dif===0?`hoy, ${fecha},`:`el ${fecha}`;
   const plantilla=dif<0?(cfg('msgVencido')||MSG_VENCIDO):(cfg('msgRecordatorio')||MSG_RECORDATORIO);
-  return plantilla.replace(/\{tutor\}/g,(f.a.tutor||'').split(' ')[0]||'').replace(/\{escuela\}/g,cfg('nombre')).replace(/\{cuando\}/g,cuando).replace(/\{fecha\}/g,fecha)
-    .replace(/\{mes\}/g,MESES[m-1].toLowerCase()).replace(/\{nombres\}/g,listaNombres(f.al.map(a=>a.nombre.split(' ')[0]))).replace(/\{total\}/g,money0(f.total)).replace(/Hola ,/,'Hola,');
+  const adulto=f.al.every(x=>x.adulto&&!x.tutor);
+  return plantilla.replace(/\{tutor\}/g,(adulto?f.a.nombre:(f.a.tutor||'')).split(' ')[0]||'').replace(/\{escuela\}/g,cfg('nombre')).replace(/\{cuando\}/g,cuando).replace(/\{fecha\}/g,fecha)
+    .replace(/\{mes\}/g,MESES[m-1].toLowerCase()).replace(/\{nombres\}/g,adulto?'su clase':listaNombres(f.al.map(a=>a.nombre.split(' ')[0]))).replace(/\{total\}/g,money0(f.total)).replace(/Hola ,/,'Hola,');
 }
 const MSG_RECORDATORIO='Hola {tutor}, buen día 😊 Le escribimos de {escuela} para avisarle que {cuando} es el último día para pagar la mensualidad de {mes} de *{nombres}*. Total: *{total}*. Puede pagar en recepción en efectivo, tarjeta o transferencia. ¡Muchas gracias!';
 const MSG_VENCIDO='Hola {tutor}, buen día 😊 Le escribimos de {escuela}: todavía no tenemos registrado el pago de la mensualidad de {mes} de *{nombres}* ({total}). Si ya pagó, por favor ignore este mensaje. ¡Muchas gracias!';
@@ -1736,33 +1762,32 @@ VIEWS.caja = () => {
   const hist=DB.turnos.filter(t=>t.estado==='Cerrado').slice(-40).reverse();
   let top;
   if(!tr){
-    top=`<div class="card" style="max-width:640px"><h2>Abrir caja</h2><p class="muted">Cuenta el dinero con el que empieza la caja (el “fondo” para dar cambio). La misma caja sirve para inscripciones y tiendita.</p>${formTurno()}<div class="row end" style="margin-top:14px"><button class="btn pri lg" id="btnAbrir" onclick="abrirTurno()">${ico('caja')} Abrir caja</button></div></div>`;
+    top=`<div class="card" style="max-width:640px"><h2>Abrir caja</h2><p class="muted">Se abre una sola vez para inscripciones y tiendita, pero cada una guarda su dinero aparte y al final se cuenta por separado.</p>${formTurno()}<div class="row end" style="margin-top:14px"><button class="btn pri lg" id="btnAbrir" onclick="abrirTurno()">${ico('caja')} Abrir caja</button></div></div>`;
   } else {
     const R=resumenTurno(tr.id);
     top=`<div class="row" style="margin-bottom:14px"><div style="flex:1"><h2>Turno de la ${esc(tr.turno.toLowerCase())} · ${fechaBonita(tr.fecha)}</h2><div class="muted">Abrió ${esc(tr.usuario)} a las ${tr.apertura}</div></div><button class="btn" onclick="salidaCajaModal()">${ico('gastos')} Registrar salida de caja</button><button class="btn pri lg" onclick="cerrarTurnoModal()">Cerrar caja y hacer corte</button></div>
     <div class="grid g3">
       <div class="card kpi"><div class="l">Inscripciones</div><div class="v">${money(R.totalInsc)}</div><div class="s">${R.recs.length} recibo${R.recs.length===1?'':'s'}</div></div>
       <div class="card kpi"><div class="l">Tiendita</div><div class="v">${money(R.totalTienda)}</div><div class="s">${R.nVentas} venta${R.nVentas===1?'':'s'}</div></div>
-      <div class="card kpi accent"><div class="l">Debe haber en caja</div><div class="v">${money(R.esperado)}</div><div class="s">efectivo, con el fondo</div></div>
+      <div class="card kpi accent"><div class="l">Total del turno</div><div class="v">${money(R.totalInsc+R.totalTienda)}</div><div class="s">inscripciones + tiendita</div></div>
     </div>
     <div class="grid g2" style="align-items:start">
       <div class="card"><h3 style="margin-bottom:8px">Por forma de pago</h3>
         ${METODOS.map(m=>{const v=R.porMetodo[m]+R.tMet[m], T=R.totalInsc+R.totalTienda;return `<div class="catbar"><span class="nm">${m}</span><span class="b"><i style="width:${T?v*100/T:0}%"></i></span><span class="v num">${money(v)}</span></div>`}).join('')}
         <p class="tiny muted" style="margin:8px 0 0">Tarjeta y transferencia no se cuentan en la caja: se revisan en la terminal o el banco.</p></div>
-      <div class="card"><h3 style="margin-bottom:8px">Efectivo en caja</h3>
-        <div class="lst">
-        <div><span>Fondo inicial</span><span class="num">${money(num(tr.fondoInsc)+num(tr.fondoTienda))}</span></div>
-        <div><span>+ Efectivo de inscripciones</span><span class="num">${money(R.porMetodo.Efectivo)}</span></div>
-        <div><span>+ Efectivo de tiendita</span><span class="num">${money(R.tMet.Efectivo)}</span></div>
-        ${R.salidas.length?`<div><span>− Salidas de caja (${R.salidas.length})</span><span class="num">${money(sum(R.salidas,'monto'))}</span></div>`:''}
-        <div class="tot"><b>Debe haber</b><b class="num">${money(R.esperado)}</b></div></div></div>
+      <div class="card"><h3 style="margin-bottom:8px">Efectivo en cada caja</h3>
+        ${[['Inscripciones',tr.fondoInsc,R.porMetodo.Efectivo,R.salInsc,R.esperadoInsc],['Tiendita',tr.fondoTienda,R.tMet.Efectivo,R.salTienda,R.esperadoTienda]].map(([n,f,e,sl,es])=>`<div class="tiny" style="font-weight:700;color:var(--ink2);margin:6px 0 2px">Caja de ${n.toLowerCase()}</div><div class="lst">
+        <div><span>Fondo inicial</span><span class="num">${money(f)}</span></div>
+        <div><span>+ Efectivo cobrado</span><span class="num">${money(e)}</span></div>
+        ${sl.length?`<div><span>− Salidas (${sl.length})</span><span class="num">${money(sum(sl,'monto'))}</span></div>`:''}
+        <div class="tot"><b>Debe haber</b><b class="num">${money(es)}</b></div></div>`).join('')}</div>
     </div>
-    ${R.salidas.length?`<div class="card"><h3 style="margin-bottom:10px">Salidas de caja del turno</h3><div class="tw"><table class="t"><tbody>${R.salidas.map(s=>`<tr><td>${esc(s.concepto)}</td><td>${esc(s.categoria)}</td><td>${esc(s.usuario)}</td><td class="r num">${money(s.monto)}</td></tr>`).join('')}</tbody></table></div></div>`:''}
+    ${R.salidas.length?`<div class="card"><h3 style="margin-bottom:10px">Salidas de caja del turno</h3><div class="tw"><table class="t"><tbody>${R.salidas.map(s=>`<tr><td>${esc(s.concepto)}</td><td><span class="pill gray">${s.cajaDe==='tienda'?'Tiendita':'Inscripciones'}</span></td><td>${esc(s.categoria)}</td><td>${esc(s.usuario)}</td><td class="r num">${money(s.monto)}</td></tr>`).join('')}</tbody></table></div></div>`:''}
     <div class="card"><div class="card-h"><h3>Recibos del turno</h3></div>${recibosTabla(R.recs.concat(DB.recibos.filter(r=>r.turnoId===tr.id&&r.estado==='Cancelado')))}</div>`;
   }
-  return top+`<div class="card"><div class="card-h"><h3>Cortes anteriores</h3></div>${hist.length?`<div class="tw"><table class="t"><thead><tr><th>Fecha</th><th>Jornada</th><th>Abrió / cerró</th><th class="r">Vendido</th><th class="r">Efectivo contado</th><th></th></tr></thead><tbody>${hist.map(t=>{
-    const R=resumenTurno(t.id), d=num(t.difInsc)+num(t.difTienda); const p=Math.abs(d)<0.005?'<span class="pill ok">Cuadra</span>':`<span class="pill ${d>0?'warn':'bad'}">${d>0?'Sobró':'Faltó'} ${money(Math.abs(d))}</span>`;
-    return `<tr><td>${fechaBonita(t.fecha)}</td><td>${esc(t.turno)}</td><td>${esc(t.usuario)}${t.cerro&&t.cerro!==t.usuario?' / '+esc(t.cerro):''}<div class="tiny muted">${t.apertura}–${t.cierre}</div></td><td class="r num">${money(R.totalInsc+R.totalTienda)}</td><td class="r">${money(num(t.contadoInsc)+num(t.contadoTienda))} ${p}</td><td class="r" style="white-space:nowrap"><button class="btn sm" onclick="verPDF(ticketCorte('${t.id}'),nombreCorte(byId(DB.turnos,'${t.id}')))">Ver</button> <button class="btn sm ghost" title="Mandar informe por WhatsApp" onclick="mandarInformeDia('${t.id}')">${ico('wa')}</button></td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty">Aún no hay cortes.</div>'}</div>`;
+  return top+`<div class="card"><div class="card-h"><h3>Cortes anteriores</h3></div>${hist.length?`<div class="tw"><table class="t"><thead><tr><th>Fecha</th><th>Jornada</th><th>Abrió / cerró</th><th class="r">Vendido</th><th class="r">Caja inscripciones</th><th class="r">Caja tiendita</th><th></th></tr></thead><tbody>${hist.map(t=>{
+    const R=resumenTurno(t.id); const p=d=>Math.abs(d)<0.005?'<span class="pill ok">Cuadra</span>':`<span class="pill ${d>0?'warn':'bad'}">${d>0?'Sobró':'Faltó'} ${money(Math.abs(d))}</span>`;
+    return `<tr><td>${fechaBonita(t.fecha)}</td><td>${esc(t.turno)}</td><td>${esc(t.usuario)}${t.cerro&&t.cerro!==t.usuario?' / '+esc(t.cerro):''}<div class="tiny muted">${t.apertura}–${t.cierre}</div></td><td class="r num">${money(R.totalInsc+R.totalTienda)}</td><td class="r">${money(t.contadoInsc)} ${p(num(t.difInsc))}</td><td class="r">${t.contadoTienda===''||t.contadoTienda==null?'<span class="faint">—</span>':`${money(t.contadoTienda)} ${p(num(t.difTienda))}`}</td><td class="r" style="white-space:nowrap"><button class="btn sm" onclick="verPDF(ticketCorte('${t.id}'),nombreCorte(byId(DB.turnos,'${t.id}')))">Ver</button> <button class="btn sm ghost" title="Mandar informe por WhatsApp" onclick="mandarInformeDia('${t.id}')">${ico('wa')}</button></td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty">Aún no hay cortes.</div>'}</div>`;
 };
 function recibosTabla(recs){
   if(!recs.length) return '<div class="empty">Sin recibos.</div>';
@@ -1777,55 +1802,64 @@ function cancelarRecibo(folio){
 function formTurno(){
   const h=new Date().getHours();
   return `<div class="fgrid"><div class="full"><div class="tiny" style="font-weight:600;color:var(--ink2);margin-bottom:5px">Jornada</div><div class="seg" id="tj"><button class="${h<14?'on':''}" onclick="this.parentNode.querySelectorAll('button').forEach(b=>b.classList.remove('on'));this.classList.add('on')">Mañana</button><button class="${h>=14?'on':''}" onclick="this.parentNode.querySelectorAll('button').forEach(b=>b.classList.remove('on'));this.classList.add('on')">Tarde</button></div></div>
-    <label class="f full">Fondo de caja (efectivo para dar cambio)<input id="t_fi" class="in" type="number" inputmode="decimal" value="${num(cfg('fondoDefault'))}"></label></div>`;
+    <div class="full tiny muted">El dinero se guarda en dos lugares. Cuenta el fondo (cambio) con el que empieza cada uno:</div>
+    <label class="f">Fondo · caja de inscripciones<input id="t_fi" class="in" type="number" inputmode="decimal" value="${num(cfg('fondoDefault'))}"></label>
+    <label class="f">Fondo · caja de tiendita<input id="t_ft" class="in" type="number" inputmode="decimal" value="${num(cfg('fondoTiendaDefault'))}"></label></div>`;
 }
 function abrirTurnoModal(){ if(turnoAbierto()){ go('caja'); return; } openModal('Abrir caja',`<p class="muted" style="margin-top:0">Cuenta el dinero con el que empieza la caja.</p>${formTurno()}`,`<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn pri" id="btnAbrir" onclick="abrirTurno()">Abrir caja</button>`); }
 async function abrirTurno(){
   if(turnoAbierto()){ toast('Ya hay una caja abierta','bad'); renderAll(); return; }
   const j=document.querySelector('#tj button.on');
-  const t={id:uid('T'),fecha:hoy(),turno:j?j.textContent:'Mañana',usuario:USER.nombre,apertura:ahora(),cierre:'',cerro:'',estado:'Abierto',fondoInsc:num(val('t_fi')),fondoTienda:0,esperadoInsc:'',contadoInsc:'',difInsc:'',esperadoTienda:'',contadoTienda:'',difTienda:'',notas:''};
+  const t={id:uid('T'),fecha:hoy(),turno:j?j.textContent:'Mañana',usuario:USER.nombre,apertura:ahora(),cierre:'',cerro:'',estado:'Abierto',fondoInsc:num(val('t_fi')),fondoTienda:num(val('t_ft')),esperadoInsc:'',contadoInsc:'',difInsc:'',esperadoTienda:'',contadoTienda:'',difTienda:'',notas:''};
   const btn=$('#btnAbrir'); if(btn){ btn.disabled=true; btn.textContent='Revisando…'; }
   const r=await nubeAbrirTurno(t);
   if(btn){ btn.disabled=false; btn.textContent='Abrir caja'; }
   if(!r.ok){ if(r.error) openModal('No se puede abrir la caja',`<p>${esc(r.error)}</p>`,`<button class="btn pri" onclick="closeModal();renderAll()">Entendido</button>`); return; }
-  log('Abrir caja',`${t.turno} fondo ${money(t.fondoInsc)}`); commit(); closeModal(); renderAll(); toast('Caja abierta. ¡A trabajar!','ok');
+  log('Abrir caja',`${t.turno} fondo inscripciones ${money(t.fondoInsc)} · tiendita ${money(t.fondoTienda)}`); commit(); closeModal(); renderAll(); toast('Caja abierta. ¡A trabajar!','ok');
 }
 function salidaCajaModal(){
-  openModal('Salida de caja',`<p class="muted" style="margin-top:0">Dinero que se saca de la caja de inscripciones para pagar algo (garrafón, cloro, etc.). Se descuenta del corte y se registra como gasto.</p><div class="fgrid">
+  openModal('Salida de caja',`<p class="muted" style="margin-top:0">Dinero que se saca de la caja para pagar algo (garrafón, cloro, etc.). Se descuenta del corte de esa caja y se registra como gasto.</p><div class="fgrid">
+    <div class="full"><div class="tiny" style="font-weight:600;color:var(--ink2);margin-bottom:5px">¿De qué caja sale?</div><div class="seg" id="s_de"><button class="on" data-v="insc" onclick="segOn(this)">Inscripciones</button><button data-v="tienda" onclick="segOn(this)">Tiendita</button></div></div>
     <label class="f full">Concepto<input id="s_con" class="in" placeholder="Ej. Garrafones de agua"></label>
     <label class="f">Categoría<select id="s_cat" class="in">${categoriasGasto().map(c=>`<option>${esc(c)}</option>`).join('')}</select></label>
     <label class="f">Monto<input id="s_mon" class="in" type="number" step="0.01"></label></div>`,`<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn pri" onclick="guardarSalida()">Registrar</button>`);
 }
 function guardarSalida(){ const tr=turnoAbierto(); const m=num(val('s_mon')),c=val('s_con').trim(); if(!c||m<=0){ toast('Escribe concepto y monto','bad'); return; }
-  DB.gastos.push({id:uid('E'),fecha:hoy(),categoria:val('s_cat'),concepto:c,monto:m,metodo:'Efectivo',deCaja:true,turnoId:tr?tr.id:'',usuario:USER.nombre,fijoId:'',notas:'Salida de caja'});
+  DB.gastos.push({id:uid('E'),fecha:hoy(),categoria:val('s_cat'),concepto:c,monto:m,metodo:'Efectivo',deCaja:true,cajaDe:(document.querySelector('#s_de button.on')||{}).dataset?.v||'insc',turnoId:tr?tr.id:'',usuario:USER.nombre,fijoId:'',notas:'Salida de caja'});
   log('Salida de caja',`${c} ${money(m)}`); commit(); closeModal(); renderView(); toast('Salida registrada','ok'); }
-function contador(){ return `<details style="margin-top:8px"><summary class="tiny" style="cursor:pointer;color:var(--link);font-weight:600">Contar por billetes y monedas</summary><div class="denoms" style="margin-top:8px">${DENOMS.map(d=>`<label><span>${d<1?'50¢':money0(d)}</span> × <input class="in sm dn" data-v="${d}" type="number" min="0" inputmode="numeric" style="width:70px" oninput="sumarDenoms()"></label>`).join('')}</div></details>`; }
-function sumarDenoms(){ const t=[...document.querySelectorAll('.dn')].reduce((s,i)=>s+num(i.value)*num(i.dataset.v),0); $('#ct_caja').value=t.toFixed(2); difCorte(); }
-function difCorte(){ const tr=turnoAbierto(); if(!tr) return; const R=resumenTurno(tr.id); const v=$('#ct_caja').value, el=$('#df_caja');
+function segOn(b){ b.parentNode.querySelectorAll('button').forEach(x=>x.classList.remove('on')); b.classList.add('on'); }
+function contador(k='caja'){ return `<details style="margin-top:8px"><summary class="tiny" style="cursor:pointer;color:var(--link);font-weight:600">Contar por billetes y monedas</summary><div class="denoms" style="margin-top:8px">${DENOMS.map(d=>`<label><span>${d<1?'50¢':money0(d)}</span> × <input class="in sm dn dn_${k}" data-v="${d}" type="number" min="0" inputmode="numeric" style="width:70px" oninput="sumarDenoms('${k}')"></label>`).join('')}</div></details>`; }
+function sumarDenoms(k='caja'){ const t=[...document.querySelectorAll('.dn_'+k)].reduce((s,i)=>s+num(i.value)*num(i.dataset.v),0); $('#ct_'+k).value=t.toFixed(2); difCorte(); }
+function difCorte(){ const tr=turnoAbierto(); if(!tr) return; const R=resumenTurno(tr.id);
+  difUno($('#ct_caja').value,R.esperadoInsc,$('#df_caja')); difUno($('#ct_tienda').value,R.esperadoTienda,$('#df_tienda')); }
+function difUno(v,esp,el){ if(!el) return;
   if(v===''){ el.innerHTML='<span class="faint">Escribe lo que contaste</span>'; return; }
-  const d=num(v)-R.esperado; el.innerHTML=Math.abs(d)<0.005?'<span style="color:var(--ok)">✓ Cuadra exacto</span>':`<span style="color:${d>0?'var(--warn)':'var(--bad)'}">${d>0?'Sobran':'Faltan'} ${money(Math.abs(d))}</span>`; }
+  const d=num(v)-esp; el.innerHTML=Math.abs(d)<0.005?'<span style="color:var(--ok)">✓ Cuadra exacto</span>':`<span style="color:${d>0?'var(--warn)':'var(--bad)'}">${d>0?'Sobran':'Faltan'} ${money(Math.abs(d))}</span>`; }
 function cerrarTurnoModal(){
   const tr=turnoAbierto(), R=resumenTurno(tr.id);
-  openModal('Cerrar caja y hacer corte',`<div class="lst" style="margin-bottom:14px">
-      <div><span>Inscripciones</span><span class="num">${money(R.totalInsc)}</span></div><div><span>Tiendita</span><span class="num">${money(R.totalTienda)}</span></div>
-      <div><span>Fondo inicial</span><span class="num">${money(num(tr.fondoInsc)+num(tr.fondoTienda))}</span></div>
-      <div class="tot"><b>Debe haber en efectivo</b><b class="num">${money(R.esperado)}</b></div></div>
-    <label class="f">Efectivo contado<input id="ct_caja" class="in big" type="number" step="0.01" inputmode="decimal" oninput="difCorte()"></label>${contador()}
-    <div id="df_caja" class="diff" style="margin-top:12px"></div>
+  const bloque=(k,tit,vend,fondo,ef,sal,esp)=>`<div class="card" style="box-shadow:none;border:1px solid var(--line);padding:14px"><h3 style="margin-bottom:8px">${tit}</h3><div class="lst" style="margin-bottom:10px">
+      <div><span>Vendido</span><span class="num">${money(vend)}</span></div><div><span>Fondo inicial</span><span class="num">${money(fondo)}</span></div>
+      <div><span>+ Efectivo cobrado</span><span class="num">${money(ef)}</span></div>${sal.length?`<div><span>− Salidas (${sal.length})</span><span class="num">${money(sum(sal,'monto'))}</span></div>`:''}
+      <div class="tot"><b>Debe haber</b><b class="num">${money(esp)}</b></div></div>
+    <label class="f">Efectivo contado<input id="ct_${k}" class="in big" type="number" step="0.01" inputmode="decimal" oninput="difCorte()"></label>${contador(k)}<div id="df_${k}" class="diff" style="margin-top:10px"></div></div>`;
+  openModal('Cerrar caja y hacer corte',`<p class="muted" style="margin-top:0">Cuenta el dinero de cada caja por separado.</p><div class="grid g2" style="gap:12px">
+    ${bloque('caja','Caja de inscripciones',R.totalInsc,tr.fondoInsc,R.porMetodo.Efectivo,R.salInsc,R.esperadoInsc)}
+    ${bloque('tienda','Caja de tiendita',R.totalTienda,tr.fondoTienda,R.tMet.Efectivo,R.salTienda,R.esperadoTienda)}</div>
     <label class="f" style="margin-top:12px">Notas (opcional)<input id="ct_notas" class="in" placeholder="Ej. Se dejó el fondo en el cajón"></label>
     <p class="tiny muted">Tarjeta y transferencia no se cuentan: se revisan en la terminal o el banco.</p>`,
-    `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn pri" onclick="cerrarTurno()">Cerrar caja</button>`);
+    `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn pri" onclick="cerrarTurno()">Cerrar caja</button>`,true);
   difCorte();
 }
 function cerrarTurno(){
   const tr=turnoAbierto(), R=resumenTurno(tr.id);
-  if(val('ct_caja')===''){ toast('Escribe el efectivo contado (pon 0 si no hay)','bad'); return; }
-  const cont=num(val('ct_caja'));
-  Object.assign(tr,{estado:'Cerrado',cierre:ahora(),cerro:USER.nombre,vendido:R.totalInsc+R.totalTienda,esperadoInsc:R.esperado,contadoInsc:cont,difInsc:Math.round((cont-R.esperado)*100)/100,esperadoTienda:'',contadoTienda:'',difTienda:'',notas:val('ct_notas')});
-  log('Cerrar caja',`Contado ${money(cont)} · ${difTxt(tr.difInsc)} ${money(Math.abs(tr.difInsc))}`); commit();
+  if(val('ct_caja')===''||val('ct_tienda')===''){ toast('Escribe el efectivo contado de las dos cajas (pon 0 si no hay)','bad'); return; }
+  const ci=num(val('ct_caja')), ct=num(val('ct_tienda')), r2=x=>Math.round(x*100)/100;
+  Object.assign(tr,{estado:'Cerrado',cierre:ahora(),cerro:USER.nombre,vendido:R.totalInsc+R.totalTienda,esperadoInsc:R.esperadoInsc,contadoInsc:ci,difInsc:r2(ci-R.esperadoInsc),esperadoTienda:R.esperadoTienda,contadoTienda:ct,difTienda:r2(ct-R.esperadoTienda),notas:val('ct_notas')});
+  log('Cerrar caja',`Inscripciones ${money(ci)} (${difTxt(tr.difInsc)} ${money(Math.abs(tr.difInsc))}) · Tiendita ${money(ct)} (${difTxt(tr.difTienda)} ${money(Math.abs(tr.difTienda))})`); commit();
+  const pill=(n,d)=>`<div style="margin-top:6px">${n}: ${Math.abs(d)<0.005?'<span class="pill ok">Cuadra exacto</span>':`<span class="pill ${d>0?'warn':'bad'}">${d>0?'Sobraron':'Faltaron'} ${money(Math.abs(d))}</span>`}</div>`;
   const d=num(tr.difInsc);
   openModal('Caja cerrada',`<div style="text-align:center"><div class="muted">Vendido en el turno</div><div style="font-size:34px;font-weight:700;letter-spacing:-.02em">${money(R.totalInsc+R.totalTienda)}</div>
-      <div style="margin-top:4px">${Math.abs(d)<0.005?'<span class="pill ok">Cuadra exacto</span>':`<span class="pill ${d>0?'warn':'bad'}">${d>0?'Sobraron':'Faltaron'} ${money(Math.abs(d))}</span>`}</div></div>
+      ${pill('Inscripciones',num(tr.difInsc))}${pill('Tiendita',num(tr.difTienda))}</div>
     <button class="btn ok lg block" style="margin-top:18px" onclick="mandarInformeDia('${tr.id}')">${ico('wa')} Mandar informe del día</button>
     <p class="tiny muted" style="text-align:center;margin:8px 0 0">${cfg('waDueno')?'Se manda el PDF del corte por WhatsApp.':'Pon el WhatsApp del dueño en Configuración para que se abra su chat directo.'}</p>
     <button class="btn block" style="margin-top:12px" onclick="verPDF(ticketCorte('${tr.id}'),nombreCorte(byId(DB.turnos,'${tr.id}')))">${ico('pdf')} Ver corte</button>`,
@@ -1887,12 +1921,12 @@ function entradaModal(pid){
   openModal('Entrada de mercancía',`<div class="fgrid"><label class="f full">Producto<select id="e_p" class="in">${DB.productos.filter(p=>p.activo).map(p=>`<option value="${p.id}" ${p.id===pid?'selected':''}>${esc(p.nombre)} (quedan ${p.stock})</option>`).join('')}</select></label>
     <label class="f">Cantidad que llegó<input id="e_n" class="in" type="number" min="1"></label><label class="f">Costo total pagado (opcional)<input id="e_c" class="in" type="number" step="0.01"></label>
     <label class="check full"><input id="e_g" type="checkbox" checked> Registrar el costo como gasto (Mercancía tiendita)</label>
-    <label class="check full"><input id="e_caja" type="checkbox"> Se pagó con dinero de la caja (salida de caja)</label></div>`,`<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn pri" onclick="guardarEntrada()">Registrar entrada</button>`);
+    <label class="check full"><input id="e_caja" type="checkbox"> Se pagó con dinero de la caja de tiendita (salida de caja)</label></div>`,`<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn pri" onclick="guardarEntrada()">Registrar entrada</button>`);
 }
 function guardarEntrada(){
   const p=byId(DB.productos,val('e_p')), n=num(val('e_n')), c=num(val('e_c')); if(!p||n<=0){ toast('Escribe la cantidad','bad'); return; }
   p.stock=num(p.stock)+n; DB.inventario.push({fecha:hoy(),hora:ahora(),productoId:p.id,producto:p.nombre,tipo:'Entrada',cantidad:n,costo:c||'',usuario:USER.nombre,nota:''});
-  if(c>0){ p.costo=Math.round(c/n*100)/100; if(val('e_g')){ const tr=turnoAbierto(); const cj=val('e_caja')&&tr; DB.gastos.push({id:uid('E'),fecha:hoy(),categoria:categoriasGasto().find(x=>/mercanc/i.test(x))||'Mercancía tiendita',concepto:`${n} × ${p.nombre}`,monto:c,metodo:'Efectivo',deCaja:!!cj,turnoId:cj?tr.id:'',usuario:USER.nombre,fijoId:'',notas:'Entrada de mercancía'}); } }
+  if(c>0){ p.costo=Math.round(c/n*100)/100; if(val('e_g')){ const tr=turnoAbierto(); const cj=val('e_caja')&&tr; DB.gastos.push({id:uid('E'),fecha:hoy(),categoria:categoriasGasto().find(x=>/mercanc/i.test(x))||'Mercancía tiendita',concepto:`${n} × ${p.nombre}`,monto:c,metodo:'Efectivo',deCaja:!!cj,cajaDe:'tienda',turnoId:cj?tr.id:'',usuario:USER.nombre,fijoId:'',notas:'Entrada de mercancía'}); } }
   log('Entrada inventario',`${n} ${p.nombre}`); commit(); closeModal(); renderView(); toast(`+${n} ${p.nombre}. Ahora hay ${p.stock}.`,'ok');
 }
 function ajusteModal(pid){ const p=byId(DB.productos,pid);
@@ -2035,7 +2069,8 @@ function cfgNegocio(){
     <div class="full row"><div class="brand" style="padding:0;border:0">${logoHtml()}</div><label class="btn">Subir logo<input type="file" accept="image/*" hidden onchange="subirLogo(this)"></label>${c.logo?`<button class="btn ghost" onclick="DB.config.logo='';commit();renderAll()">Usar el logo original</button>`:''}</div></div></div>
   <div class="card"><h3 style="margin-bottom:12px">Reglas</h3><div class="fgrid">
     <label class="f">Día límite de pago<input id="c_lim" class="in" type="number" min="1" max="28" value="${c.diaLimite}"></label>
-    <label class="f">Fondo de caja sugerido<input id="c_fondo" class="in" type="number" value="${c.fondoDefault}"></label>
+    <label class="f">Fondo sugerido · inscripciones<input id="c_fondo" class="in" type="number" value="${c.fondoDefault}"></label>
+    <label class="f">Fondo sugerido · tiendita<input id="c_fondot" class="in" type="number" value="${num(c.fondoTiendaDefault)}"></label>
     <label class="f full">Niveles (separados por coma)<input id="c_niv" class="in" value="${esc(c.niveles)}"></label>
     <label class="f">Siguiente folio de recibo<input id="c_fol" class="in" type="number" value="${c.folioRecibo}"></label>
     <label class="f">Siguiente folio tiendita<input id="c_folt" class="in" type="number" value="${c.folioTienda}"></label></div></div></div>
@@ -2049,7 +2084,7 @@ function cfgNegocio(){
 function subirLogo(inp){ const f=inp.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ const im=new Image(); im.onload=()=>{ const s=Math.min(1,300/Math.max(im.width,im.height)); const cv=document.createElement('canvas'); cv.width=Math.round(im.width*s); cv.height=Math.round(im.height*s); const cx=cv.getContext('2d'); cx.fillStyle='#fff'; cx.fillRect(0,0,cv.width,cv.height); cx.drawImage(im,0,0,cv.width,cv.height); DB.config.logo=cv.toDataURL('image/jpeg',0.85); commit(); renderAll(); toast('Logo actualizado','ok'); }; im.src=r.result; }; r.readAsDataURL(f); }
 function guardarNegocio(){
   if(num(val('c_fol'))!==num(cfg('folioRecibo'))||num(val('c_folt'))!==num(cfg('folioTienda'))) nubeReiniciarFolios();
-  Object.assign(DB.config,{nombre:val('c_nombre').trim()||'Escuela de Natación',direccion:val('c_dir'),telefono:val('c_tel'),redes:val('c_redes'),waDueno:telLimpio(val('c_wad')),msgRecordatorio:val('c_msg1').trim(),msgVencido:val('c_msg2').trim(),avisoStock:Math.max(0,num(val('c_stock'))),leyenda:val('c_ley'),diaLimite:Math.min(28,Math.max(1,num(val('c_lim'))||5)),fondoDefault:num(val('c_fondo')),niveles:val('c_niv'),folioRecibo:Math.max(1,num(val('c_fol'))),folioTienda:Math.max(1,num(val('c_folt')))});
+  Object.assign(DB.config,{nombre:val('c_nombre').trim()||'Escuela de Natación',direccion:val('c_dir'),telefono:val('c_tel'),redes:val('c_redes'),waDueno:telLimpio(val('c_wad')),msgRecordatorio:val('c_msg1').trim(),msgVencido:val('c_msg2').trim(),avisoStock:Math.max(0,num(val('c_stock'))),leyenda:val('c_ley'),diaLimite:Math.min(28,Math.max(1,num(val('c_lim'))||5)),fondoDefault:num(val('c_fondo')),fondoTiendaDefault:num(val('c_fondot')),niveles:val('c_niv'),folioRecibo:Math.max(1,num(val('c_fol'))),folioTienda:Math.max(1,num(val('c_folt')))});
   log('Configuración','Negocio y reglas'); commit(); renderAll(); toast('Guardado','ok');
 }
 function cfgPrecios(){

@@ -458,14 +458,15 @@ var EVENTOS_COLS = {
         cuerpo: 'Turno de la ' + String(d.turno || '').toLowerCase() + ' · ' + (d.apertura || '') + ' · fondo ' + dinero_((Number(d.fondoInsc) || 0) + (Number(d.fondoTienda) || 0)) };
     if (d.estado === 'Cerrado' && (!prev || prev.estado !== 'Cerrado')) {
       var dif = (Number(d.difInsc) || 0) + (Number(d.difTienda) || 0), cont = (Number(d.contadoInsc) || 0) + (Number(d.contadoTienda) || 0);
-      var txt = Math.abs(dif) < 0.005 ? 'cuadró exacto' : (dif > 0 ? 'sobraron ' : 'faltaron ') + dinero_(Math.abs(dif));
+      var est = function (x) { x = Number(x) || 0; return Math.abs(x) < 0.005 ? 'cuadró' : (x > 0 ? 'sobraron ' : 'faltaron ') + dinero_(Math.abs(x)); };
+      var txt = (d.contadoTienda === '' || d.contadoTienda == null) ? est(dif) : 'Inscripciones ' + est(d.difInsc) + ' · Tiendita ' + est(d.difTienda);
       return { cat: 'movcaja', roles: ADMIN, excluir: u.id, ir: 'caja', titulo: (d.cerro || u.nombre) + ' cerró la caja' + (dif < -0.004 ? ' · faltaron ' + dinero_(-dif) : ''),
-        cuerpo: (d.vendido != null && d.vendido !== '' ? 'Vendido ' + dinero_(d.vendido) + ' · ' : '') + 'contó ' + dinero_(cont) + ' · ' + txt };
+        cuerpo: (d.vendido != null && d.vendido !== '' ? 'Vendido ' + dinero_(d.vendido) + ' · ' : '') + txt };
     }
     return null;
   },
   gastos: function (prev, d, u) {
-    if (!prev && d.deCaja) return { cat: 'movcaja', roles: ADMIN, excluir: u.id, ir: 'caja', titulo: (d.usuario || u.nombre) + ' sacó ' + dinero_(d.monto) + ' de la caja', cuerpo: String(d.concepto || '') + (d.categoria ? ' · ' + d.categoria : '') };
+    if (!prev && d.deCaja) return { cat: 'movcaja', roles: ADMIN, excluir: u.id, ir: 'caja', titulo: (d.usuario || u.nombre) + ' sacó ' + dinero_(d.monto) + ' de la caja' + (d.cajaDe === 'tienda' ? ' de tiendita' : ''), cuerpo: String(d.concepto || '') + (d.categoria ? ' · ' + d.categoria : '') };
     return null;
   },
   recibos: function (prev, d, u) {
