@@ -1,11 +1,11 @@
 /* Guarda la app para que abra sin internet y recibe las notificaciones. Los datos van aparte (Apps Script). */
-const VERSION = 'flaunder-v18';
-const ARCHIVOS = ['./', 'index.html', 'css/styles.css?v=18', 'js/config.js?v=18', 'js/logo.js?v=18', 'js/app.js?v=18', 'js/nube.js?v=18', 'js/aviso.js?v=18', 'aviso.html',
+const VERSION = 'flaunder-v19';
+const ARCHIVOS = ['./', 'index.html', 'css/styles.css?v=19', 'js/config.js?v=19', 'js/logo.js?v=19', 'js/app.js?v=19', 'js/nube.js?v=19', 'js/aviso.js?v=19', 'aviso.html',
   'vendor/jspdf.umd.min.js', 'vendor/exceljs.min.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-180.png', 'icons/icon-32.png'];
 
 /* notificaciones: solo si ya se configuró Firebase en js/config.js */
 try {
-  importScripts('js/config.js?v=18');
+  importScripts('js/config.js?v=19');
   if (self.FIREBASE && self.FIREBASE.apiKey) {
     importScripts('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js', 'https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js');
     firebase.initializeApp(self.FIREBASE);

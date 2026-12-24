@@ -131,7 +131,7 @@ const SHEETS = [
   {key:'clases',name:'Horario (clases)',cols:[['id','ID',10],['dia','Día',8,'dia'],['hora','Inicio',8],['fin','Fin',8,'',c=>claseFin(c)],['duracion','Duración (min)',13,'int'],['tipo','Tipo',13],['nivel','Nivel',14],['cupo','Cupo',7,'int'],['inscritos','Inscritos',9,'int',c=>alumnosDeClase(c.id).length],['alumnosTxt','Alumnos',50,'',c=>alumnosDeClase(c.id).map(a=>a.nombre).join(', ')],['rota','Rota cada mes',13,'bool'],['maestroId','ID maestro base',14],['maestroTxt','Maestro (mes actual)',22,'',c=>nombreMaestro(maestroDe(c,mesActual()))]]},
   {key:'asignaciones',name:'Asignaciones',cols:[['id','ID',10],['alumnoId','ID alumno',10],['alumnoTxt','Alumno',26,'',s=>(byId(DB.alumnos,s.alumnoId)||{}).nombre||''],['claseId','ID clase',10],['claseTxt','Clase',40,'',s=>claseTxt(byId(DB.clases,s.claseId))],['maestroTxt','Maestro (mes actual)',22,'',s=>{const c=byId(DB.clases,s.claseId);return c?nombreMaestro(maestroDe(c,mesActual())):''}],['desde','Desde',12]]},
   {key:'rotacion',name:'Rotación',cols:[['mes','Mes',10],['claseId','ID clase',10],['claseTxt','Clase',40,'',r=>claseTxt(byId(DB.clases,r.claseId))],['maestroId','ID maestro',10],['maestroTxt','Maestro',22,'',r=>nombreMaestro(r.maestroId)]]},
-  {key:'suplencias',name:'Suplencias',cols:[['id','ID',10],['quincena','Quincena',13],['fecha','Fecha',12],['cubreId','ID suplente',11],['cubreTxt','Suplente (se le paga)',24,'',s=>nombreMaestro(s.cubreId)],['faltaId','ID suplido',10],['faltaTxt','Suplió a',22,'',s=>nombreMaestro(s.faltaId)],['tipo','Tipo de clase',14],['clases','Clases',8,'int'],['pago','Pago',11,'money',s=>pagoSuplencia(s)],['nota','Qué clases',30],['usuario','Registró',18]]},
+  {key:'suplencias',name:'Suplencias',cols:[['id','ID',10],['fecha','Desde',12],['hasta','Hasta',12,'',x=>supItems(x).map(i=>i.fecha).sort().slice(-1)[0]||''],['cubreTxt','Suplente (se le paga)',24,'',x=>nombreSuplente(x)],['externo','Suplente externo',20],['telefono','Teléfono suplente',15],['detalle','Clases cubiertas',60,'',x=>supResumen(supItems(x))],['nClases','Clases',8,'int',x=>supItems(x).length],['pagoTxt','Total',11,'money',x=>pagoSuplencia(x)],['pago','Cómo se paga',16,'',x=>x.pago==='aparte'?'Aparte':'En la quincena'],['pagadoTxt','Pagado',14,'',x=>x.pagado?x.pagado.fecha:''],['nota','Notas',30],['usuario','Registró',18]]},
   {key:'maestros',name:'Maestros',cols:[['id','ID',10],['nombre','Nombre',26],['telefono','Teléfono',15],['ingreso','Trabaja desde',13],['disp','Disponibilidad',52,'disp'],['tipos','Da clases de',34,'list'],['activo','Activo',8,'bool'],['notas','Notas',30]]},
   {key:'notasPersonal',name:'Notas del personal',cols:[['id','ID',10],['personaId','ID persona',11],['persona','Persona',24,'',n=>nombrePersona(n.personaId)],['fecha','Fecha',12],['texto','Nota',60],['usuario','Escribió',18]]},
   {key:'personal',name:'Personal',cols:[['id','ID',10],['nombre','Nombre',26],['puesto','Puesto',16],['ingreso','Trabaja desde',13],['sueldoDia','Sueldo por día',14,'money'],['telefono','Teléfono',15],['activo','Activo',8,'bool']]},
@@ -209,7 +209,17 @@ function quincenaInfo(q){ // 'YYYY-MM-Q1'
   return {mes:`${y}-${m}`, ini:`${y}-${m}-${pad(ini)}`, fin:`${y}-${m}-${pad(fin)}`, txt:`${ini} al ${fin} de ${MESES[+m-1]} ${y}`, corto:`${qq==='Q1'?'1ª':'2ª'} quincena ${MESES[+m-1].toLowerCase()} ${y}`};
 }
 function quincenaDeFecha(f){ return `${String(f).slice(0,7)}-${+String(f).slice(8,10)<=15?'Q1':'Q2'}`; }
-function pagoSuplencia(s){ return num(s.clases)*num(cfg('tarifa_'+TIPO_KEY[s.tipo])); }
+/* suplencias: cada registro tiene días con clases cubiertas (formato nuevo) o, si es viejo, tipo y número de clases */
+function supItems(s){
+  if(Array.isArray(s.dias)) return s.dias.flatMap(d=>(d.clases||[]).map(c=>({...c,fecha:d.fecha})));
+  return Array.from({length:num(s.clases)},()=>({fecha:s.fecha,tipo:s.tipo,maestroId:s.faltaId,tarifa:num(cfg('tarifa_'+TIPO_KEY[s.tipo])),alumnos:[]}));
+}
+function enQuincena(f,q){ const Q=quincenaInfo(q); return f>=Q.ini&&f<=Q.fin; }
+function supItemsQ(s,q){ return Array.isArray(s.dias)?supItems(s).filter(i=>enQuincena(i.fecha,q)):(s.quincena===q?supItems(s):[]); }
+function pagoSuplencia(s,q){ return sum(q?supItemsQ(s,q):supItems(s),i=>num(i.tarifa)); }
+function nombreSuplente(s){ return s.cubreId?nombreMaestro(s.cubreId):(s.externo||'Suplente'); }
+function supResumen(items){ const g={}; items.forEach(i=>{ const k=i.tipo+'|'+(i.maestroId||''); g[k]=(g[k]||0)+1; });
+  return Object.entries(g).map(([k,n])=>{ const [t,m]=k.split('|'); return `${n} ${t==='Bebés'?(n>1?'bebés':'bebé'):t.toLowerCase()}${m?' por '+nombreMaestro(m):''}`; }).join('; '); }
 function quincenaActual(){ const d=new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${d.getDate()<=15?'Q1':'Q2'}`; }
 function quincenaSumar(q,k){ let [y,m,qq]=q.split('-'); let idx=(+y)*24+(+m-1)*2+(qq==='Q1'?0:1)+k; const ny=Math.floor(idx/24); idx-=ny*24; return `${ny}-${pad(Math.floor(idx/2)+1)}-${idx%2?'Q2':'Q1'}`; }
 function turnoAbierto(){ return DB.turnos.find(t=>t.estado==='Abierto'); }
@@ -235,7 +245,7 @@ function normalizar(d){
   SHEETS.forEach(s=>{ if(!Array.isArray(out[s.key])) out[s.key]= s.key==='precios'?base.precios:[]; });
   TIPOS.forEach(t=>{ if(!out.precios.find(p=>p.tipo===t)) out.precios.push({tipo:t,d1:0,d2:0,d3:0,d4:0,d5:0}); });
   out.usuarios=(out.usuarios||[]).map(u=>{ const x={...u}; delete x.pin; return x; });
-  out.suplencias=(out.suplencias||[]).filter(x=>x.cubreId).map(x=>{ if(x.tipo) return x; const c=(out.clases||[]).find(k=>k.id===x.claseId); const y={...x,tipo:c?c.tipo:'Grupo',clases:1,quincena:quincenaDeFecha(x.fecha),nota:x.nota||(c?`${DIAS[c.dia]} ${c.hora} ${c.tipo}${c.nivel?' '+c.nivel:''}`:'')}; delete y.claseId; delete y.estado; return y; });
+  out.suplencias=(out.suplencias||[]).filter(x=>x.cubreId||x.externo).map(x=>{ if(x.tipo||Array.isArray(x.dias)) return x; const c=(out.clases||[]).find(k=>k.id===x.claseId); const y={...x,tipo:c?c.tipo:'Grupo',clases:1,quincena:quincenaDeFecha(x.fecha),nota:x.nota||(c?`${DIAS[c.dia]} ${c.hora} ${c.tipo}${c.nivel?' '+c.nivel:''}`:'')}; delete y.claseId; delete y.estado; return y; });
   return out;
 }
 
@@ -1964,8 +1974,8 @@ function nomDraft(q){
   DB.personal.filter(p=>p.activo||saved.some(s=>s.personaId===p.id)).forEach(p=>{ const s=saved.find(x=>x.personaId===p.id)||{}; d.p[p.id]={dias:s.dias??'',sueldoDia:s.sueldoDia||p.sueldoDia,bono:s.bono||'',descuento:s.descuento||'',adelanto:s.adelanto||''}; });
   return NOMD[q]=d;
 }
-function supDe(q,id){ return DB.suplencias.filter(s=>s.quincena===q&&s.cubreId===id); }
-function nomCalcM(r,q,id){ const bruto=TIPOS.reduce((s,t)=>s+num(r[TIPO_KEY[t]])*num(cfg('tarifa_'+TIPO_KEY[t])),0); const ss=q?supDe(q,id):[]; const sup=sum(ss,pagoSuplencia), supClases=sum(ss,'clases');
+function supDe(q,id){ return DB.suplencias.filter(s=>s.cubreId===id&&s.pago!=='aparte'&&supItemsQ(s,q).length); }
+function nomCalcM(r,q,id){ const bruto=TIPOS.reduce((s,t)=>s+num(r[TIPO_KEY[t]])*num(cfg('tarifa_'+TIPO_KEY[t])),0); const ss=q?supDe(q,id):[]; const sup=sum(ss,x=>pagoSuplencia(x,q)), supClases=sum(ss,x=>supItemsQ(x,q).length);
   return {bruto,sup,supClases,clases:TIPOS.reduce((s,t)=>s+num(r[TIPO_KEY[t]]),0),total:bruto+sup+num(r.bono)-num(r.descuento)-num(r.adelanto)}; }
 function nomCalcP(r){ const bruto=num(r.dias)*num(r.sueldoDia); return {bruto,total:bruto+num(r.bono)-num(r.descuento)-num(r.adelanto)}; }
 VIEWS.nomina = () => tabsHtml('nomina',[['quincena','Quincena'],['historial','Historial del personal']],'quincena') + (tab('nomina','quincena')==='historial'?historialPersonal():nominaQuincena());
@@ -1984,10 +1994,13 @@ function nominaQuincena(){
     ${Object.keys(d.p).map(id=>{const p=byId(DB.personal,id)||{};return `<tr><td><b>${esc(p.nombre)}</b></td><td>${esc(p.puesto)}</td><td class="c">${inp('p',id,'dias')}</td><td class="c">${inp('p',id,'sueldoDia',90)}</td><td class="r num" id="nb_${id}"></td><td class="c">${inp('p',id,'bono',80)}</td><td class="c">${inp('p',id,'descuento',80)}</td><td class="c">${inp('p',id,'adelanto',80)}</td><td class="r num"><b id="nt_${id}"></b></td><td>${saved&&DB.nomina.some(n=>n.quincena===q&&n.personaId===id)?`<button class="btn sm ghost" onclick="pdfDescargar(nominaTiras('${q}',['${id}']),'Nomina_${q}_${esc(p.nombre).replace(/\s+/g,'_')}.pdf')">${ico('pdf')}</button>`:''}</td></tr>`}).join('')||'<tr><td colspan="10" class="empty">No hay personal registrado</td></tr>'}</tbody>
     <tfoot><tr><td colspan="8">Total personal</td><td class="r" id="ntp"></td><td></td></tr></tfoot></table></div>
     <p class="tiny muted" style="margin:8px 0 0">Días trabajados = días que sí fue en la quincena (las faltas no se pagan).</p></div>
-  ${(()=>{ const ss=DB.suplencias.filter(s=>s.quincena===q).sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha)));
+  ${(()=>{ const ss=DB.suplencias.filter(x=>supItemsQ(x,q).length).sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha)));
     return `<div class="card"><div class="card-h"><h3>Suplencias</h3><button class="btn sm pri" onclick="supModal('${q}')">${ico('plus')} Registrar suplencia</button></div>
-    <p class="tiny muted" style="margin-top:-6px">Cuando un maestro cubre a otro, regístralo aquí. Esas clases se le pagan al suplente (columna “Suplencias”) y no se cuentan en la hoja del maestro que faltó.</p>
-    ${ss.length?`<div class="tw"><table class="t"><thead><tr><th>Fecha</th><th>Suplente</th><th>Suplió a</th><th>Clases</th><th>Qué clases</th><th class="r">Pago</th><th></th></tr></thead><tbody>${ss.map(x=>`<tr><td>${fechaBonita(x.fecha)}</td><td><b>${esc(nombreMaestro(x.cubreId))}</b></td><td>${esc(nombreMaestro(x.faltaId))}</td><td>${num(x.clases)} × ${esc(x.tipo)}</td><td class="tiny">${esc(x.nota||'')}</td><td class="r num">${money(pagoSuplencia(x))}</td><td class="r" style="white-space:nowrap"><button class="btn sm ghost" onclick="supModal('${q}','${x.id}')">${ico('edit')}</button><button class="btn sm ghost" style="color:var(--bad)" onclick="borrarSup('${x.id}')">${ico('trash')}</button></td></tr>`).join('')}</tbody><tfoot><tr><td colspan="5">Total suplencias</td><td class="r">${money(sum(ss,pagoSuplencia))}</td><td></td></tr></tfoot></table></div>`:'<div class="empty" style="padding:14px">Sin suplencias en esta quincena.</div>'}</div>`; })()}
+    <p class="tiny muted" style="margin-top:-6px">Cuando alguien cubre a un maestro (de la escuela o un suplente de fuera), regístralo aquí día por día. Las que se pagan “en la quincena” se suman a la nómina del suplente; las de “pago aparte” se pagan al terminar con su propio papelito.</p>
+    ${ss.length?`<div class="tw"><table class="t"><thead><tr><th>Días</th><th>Suplente</th><th>Clases cubiertas</th><th>Cómo se paga</th><th class="r">Total</th><th></th></tr></thead><tbody>${ss.map(x=>{ const it=supItems(x), fs=[...new Set(it.map(i=>i.fecha))].sort();
+      return `<tr><td style="white-space:nowrap">${fs.length>1?`${fechaBonita(fs[0])} – ${fechaBonita(fs[fs.length-1])}<div class="tiny muted">${fs.length} días</div>`:fechaBonita(fs[0]||x.fecha)}</td><td><b>${esc(nombreSuplente(x))}</b>${x.cubreId?'':' <span class="pill gray">externo</span>'}</td><td class="tiny">${esc(supResumen(it))}</td>
+      <td>${x.pago==='aparte'?(x.pagado?`<span class="pill ok">Pagado ${fechaBonita(x.pagado.fecha)}</span>`:`<span class="pill warn">Aparte · por pagar</span>`):'<span class="pill gray">En la quincena</span>'}</td><td class="r num">${money(pagoSuplencia(x))}</td>
+      <td class="r" style="white-space:nowrap">${x.pago==='aparte'&&!x.pagado?`<button class="btn sm ok" onclick="pagarSuplenciaModal('${x.id}')">Pagar</button> `:''}<button class="btn sm ghost" title="Papelito" onclick="verPDF(ticketSuplencia('${x.id}'),'Suplencia_${x.id}.pdf')">${ico('pdf')}</button><button class="btn sm ghost" onclick="supModal('${q}','${x.id}')">${ico('edit')}</button><button class="btn sm ghost" style="color:var(--bad)" onclick="borrarSup('${x.id}')">${ico('trash')}</button></td></tr>`; }).join('')}</tbody></table></div>`:'<div class="empty" style="padding:14px">Sin suplencias en esta quincena.</div>'}</div>`; })()}
   <div class="card kpi accent" style="display:flex;align-items:center"><div style="flex:1"><div class="l">Total de la nómina</div><div class="v" id="ntt"></div></div></div>
   ${hist.length?`<div class="card"><h3 style="margin-bottom:10px">Nóminas guardadas</h3><div class="tw"><table class="t"><tbody>${hist.map(h=>`<tr><td><a href="#" onclick="UI.nomQ='${h}';renderView();return false">${quincenaInfo(h).corto}</a></td><td class="r num"><b>${money(sum(DB.nomina.filter(n=>n.quincena===h),'total'))}</b></td><td class="r"><button class="btn sm ghost" onclick="pdfDescargar(ticketNominaResumen('${h}'),'Nomina_${h}.pdf')">${ico('pdf')}</button></td></tr>`).join('')}</tbody></table></div></div>`:''}`;
 }
@@ -1998,35 +2011,106 @@ function nomPaint(q){
   Object.entries(d.p).forEach(([id,r])=>{ const c=nomCalcP(r); tp+=c.total; const b=$('#nb_'+id); if(b){ b.textContent=money(c.bruto); $('#nt_'+id).textContent=money(c.total); } });
   const s=(i,v)=>{const e=$('#'+i); if(e) e.textContent=money(v);}; s('ntm',tm); s('ntp',tp); s('ntt',tm+tp);
 }
+let SP=null;
 function supModal(q,id){
-  const x=id?byId(DB.suplencias,id):{fecha:'',cubreId:'',faltaId:'',tipo:'Grupo',clases:1,nota:''};
-  const Q=quincenaInfo(q), f=x.fecha||(hoy()>=Q.ini&&hoy()<=Q.fin?hoy():Q.ini);
-  const ms=DB.maestros.filter(m=>m.activo||m.id===x.cubreId||m.id===x.faltaId);
-  const sel=(idn,v)=>`<select id="${idn}" class="in"><option value="">Elige…</option>${ms.map(m=>`<option value="${m.id}" ${v===m.id?'selected':''}>${esc(m.nombre)}</option>`).join('')}</select>`;
-  openModal(id?'Editar suplencia':'Registrar suplencia',`<div class="fgrid">
-    <label class="f">Suplente (a quién se le paga)${sel('sp_cubre',x.cubreId)}</label>
-    <label class="f">Suplió a${sel('sp_falta',x.faltaId)}</label>
-    <label class="f">Tipo de clase<select id="sp_tipo" class="in" onchange="supCalc()">${TIPOS.map(t=>`<option ${x.tipo===t?'selected':''}>${t}</option>`).join('')}</select></label>
-    <label class="f">Número de clases<input id="sp_n" class="in" type="number" min="1" inputmode="numeric" value="${num(x.clases)||1}" oninput="supCalc()"></label>
-    <label class="f">Fecha<input id="sp_f" class="in" type="date" min="${Q.ini}" max="${Q.fin}" value="${f}"></label>
-    <label class="f">Qué clases<input id="sp_nota" class="in" value="${esc(x.nota||'')}" placeholder="Ej. Lun 4:00 Principiantes"></label></div>
-    <div class="hint" id="sp_pago" style="margin-top:12px"></div>`,
-    `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn pri" onclick="guardarSup('${q}',${id?`'${id}'`:'null'})">Guardar</button>`);
-  supCalc();
+  const x=id?byId(DB.suplencias,id):null, Q=quincenaInfo(q), f0=hoy()>=Q.ini&&hoy()<=Q.fin?hoy():Q.ini;
+  SP=x?JSON.parse(JSON.stringify({id:x.id,cubreId:x.cubreId||'',externo:x.externo||'',telefono:x.telefono||'',pago:x.pago||'quincena',dias:Array.isArray(x.dias)?x.dias:[{fecha:x.fecha,clases:supItems(x).map(i=>({...i,tipo:i.tipo,alumnos:[]}))}],nota:x.nota||''}))
+     :{id:null,cubreId:'',externo:'',telefono:'',pago:'quincena',dias:[{fecha:f0,clases:[]}],nota:''};
+  SP.q=q; openModal(id?'Editar suplencia':'Registrar suplencia','<div id="spBody"></div>',`<span class="tiny muted" id="spTot"></span><span class="spacer"></span><button class="btn" onclick="closeModal()">Cancelar</button>${''}<button class="btn pri" onclick="guardarSup()">Guardar</button>`,true);
+  spRender();
 }
-function supCalc(){ const t=val('sp_tipo'), n=num(val('sp_n')), k=TIPO_KEY[t]; const e=$('#sp_pago'); if(e) e.innerHTML=`Se le pagan <b>${money(n*num(cfg('tarifa_'+k)))}</b> al suplente (${n} × ${money(cfg('tarifa_'+k))} por clase de ${t.toLowerCase()}).`; }
-function guardarSup(q,id){
-  const d={cubreId:val('sp_cubre'),faltaId:val('sp_falta'),tipo:val('sp_tipo'),clases:Math.max(1,num(val('sp_n'))),fecha:val('sp_f'),nota:val('sp_nota').trim()};
-  if(!d.cubreId||!d.faltaId){ toast('Elige al suplente y a quién suplió','bad'); return; }
-  if(d.cubreId===d.faltaId){ toast('El suplente y el que faltó no pueden ser la misma persona','bad'); return; }
-  const Q=quincenaInfo(q); if(!d.fecha||d.fecha<Q.ini||d.fecha>Q.fin){ toast('La fecha debe estar dentro de esta quincena','bad'); return; }
-  if(id) Object.assign(byId(DB.suplencias,id),d); else DB.suplencias.push({id:uid('Q'),quincena:q,...d,usuario:USER.nombre});
-  log('Suplencia',`${nombreMaestro(d.cubreId)} suplió a ${nombreMaestro(d.faltaId)}: ${d.clases} ${d.tipo}`); commit(); closeModal(); renderView(); toast('Suplencia registrada','ok');
+function spRender(){
+  const ms=DB.maestros.filter(m=>m.activo||m.id===SP.cubreId).sort((a,b)=>a.nombre.localeCompare(b.nombre));
+  const ext=SP.cubreId==='' ;
+  const prevExt=[...new Set(DB.suplencias.filter(x=>x.externo).map(x=>x.externo))];
+  const alumnosDL=`<datalist id="dl_al">${DB.alumnos.filter(a=>a.activo).map(a=>`<option value="${esc(a.nombre)}">`).join('')}</datalist>`;
+  const dia=(d,di)=>{ const dw=d.fecha?(new Date(d.fecha+'T12:00').getDay()||7):0, sub=sum(d.clases,c=>num(c.tarifa));
+    return `<div class="card" style="box-shadow:none;border:1px solid var(--line);padding:14px;margin:0 0 10px">
+      <div class="row" style="margin-bottom:10px"><b>Día ${di+1}</b><input class="in sm" type="date" style="width:auto" value="${esc(d.fecha)}" onchange="SP.dias[${di}].fecha=this.value;SP.dias[${di}].clases=[];spRender()"><span class="muted tiny">${dw?DIAS_L[dw]:''}</span><span class="spacer"></span>${SP.dias.length>1?`<button class="btn sm ghost" onclick="SP.dias.splice(${di},1);spRender()">${ico('trash')} Quitar día</button>`:''}</div>
+      <div class="row" style="gap:8px;margin-bottom:8px"><input id="spA${di}" class="in" list="dl_al" style="flex:1;min-width:220px" placeholder="Escribe el nombre del alumno que atendió" onkeydown="if(event.key==='Enter'){event.preventDefault();spAlumno(${di})}"><button class="btn" onclick="spAlumno(${di})">${ico('plus')} Agregar</button><button class="btn ghost" onclick="spManual(${di})">Clase sin alumno</button></div>
+      <div class="row" style="gap:8px;margin-bottom:10px"><span class="tiny muted">o agrega clases completas del maestro que faltó:</span><select class="in sm" style="width:auto" onchange="SP.dias[${di}].ver=this.value;spRender()"><option value="">Elige maestro…</option>${DB.maestros.filter(m=>m.activo&&m.id!==SP.cubreId).map(m=>`<option value="${m.id}" ${d.ver===m.id?'selected':''}>${esc(m.nombre)}</option>`).join('')}</select>
+      ${d.ver&&dw?DB.clases.filter(c=>c.dia===dw&&maestroDe(c,d.fecha.slice(0,7))===d.ver).sort((a,b)=>a.hora.localeCompare(b.hora)).map(c=>{ const ya=d.clases.some(x=>x.claseId===c.id); return `<button class="chip ${ya?'on':''}" onclick="spClase(${di},'${c.id}')">${hora12(c.hora)} ${esc(c.tipo==='Bebés'?'Bebé':c.tipo)}${c.nivel?' '+esc(c.nivel.slice(0,5))+'.':''} · ${alumnosDeClase(c.id).length}</button>`; }).join('')||'<span class="tiny faint">No tiene clases ese día</span>':''}</div>
+      ${d.clases.length?`<div class="tw"><table class="t"><thead><tr><th>Clase</th><th>Maestro de la clase</th><th>Alumnos que atendió</th><th class="r">Pago</th><th></th></tr></thead><tbody>${d.clases.map((c,ci)=>`<tr><td><b>${c.hora?hora12(c.hora):''}</b> ${esc(c.tipo)}${c.nivel?' '+esc(c.nivel):''}</td><td>${esc(c.maestroId?nombreMaestro(c.maestroId):'—')}</td>
+        <td>${(c.alumnos||[]).map((a,ai)=>`<span class="pill gray" style="margin:2px">${esc(nombreCorto(a.nombre))} <a href="#" onclick="SP.dias[${di}].clases[${ci}].alumnos.splice(${ai},1);spRender();return false">×</a></span>`).join('')||'<span class="faint tiny">—</span>'}</td>
+        <td class="r num">${money(c.tarifa)}</td><td class="r"><button class="btn sm ghost" onclick="SP.dias[${di}].clases.splice(${ci},1);spRender()">${ico('trash')}</button></td></tr>`).join('')}</tbody>
+        <tfoot><tr><td colspan="3">${d.clases.length} clase${d.clases.length>1?'s':''} este día</td><td class="r">${money(sub)}</td><td></td></tr></tfoot></table></div>`:'<div class="tiny faint">Agrega a los alumnos que atendió: la clase, el maestro y el pago se llenan solos. Si eran varios de la misma clase, se paga una sola clase.</div>'}</div>`; };
+  const tot=sum(SP.dias,d=>sum(d.clases,c=>num(c.tarifa))), n=sum(SP.dias,d=>d.clases.length);
+  $('#spBody').innerHTML=`${alumnosDL}<datalist id="dl_ext">${prevExt.map(e=>`<option value="${esc(e)}">`).join('')}</datalist>
+    <div class="fgrid"><label class="f">¿Quién suplió?<select class="in" onchange="SP.cubreId=this.value==='_ext'?'':this.value;if(SP.cubreId)SP.pago=SP.pago||'quincena';else SP.pago='aparte';spRender()"><option value="_ext" ${ext?'selected':''}>Suplente de fuera (escribir nombre)</option>${ms.map(m=>`<option value="${m.id}" ${SP.cubreId===m.id?'selected':''}>${esc(m.nombre)}</option>`).join('')}</select></label>
+    ${ext?`<label class="f">Nombre del suplente<input class="in" list="dl_ext" value="${esc(SP.externo)}" oninput="SP.externo=this.value" placeholder="Ej. Jorge Ramírez"></label><label class="f">Teléfono (opcional)<input class="in" inputmode="tel" value="${esc(SP.telefono)}" oninput="SP.telefono=this.value"></label>`:''}
+    <div class="full"><div class="tiny" style="font-weight:600;color:var(--ink2);margin-bottom:5px">¿Cómo se le paga?</div><div class="seg">${ext?'':`<button class="${SP.pago!=='aparte'?'on':''}" onclick="SP.pago='quincena';spRender()">Sumar a su nómina de la quincena</button>`}<button class="${SP.pago==='aparte'||ext?'on':''}" onclick="SP.pago='aparte';spRender()">Pago aparte al terminar</button></div></div></div>
+    <h3 style="margin:16px 0 8px">Días que cubrió</h3>
+    ${SP.dias.map(dia).join('')}
+    <button class="btn agregar" onclick="spDia()">${ico('plus')} Agregar otro día</button>
+    <label class="f" style="margin-top:12px">Notas (opcional)<input class="in" value="${esc(SP.nota)}" oninput="SP.nota=this.value" placeholder="Ej. Ana estuvo incapacitada"></label>
+    <div class="card kpi accent" style="margin:12px 0 0"><div class="l">Total de la suplencia</div><div class="v">${money(tot)}</div><div class="s">${n} clase${n===1?'':'s'} en ${SP.dias.filter(d=>d.clases.length).length} día(s)</div></div>`;
+}
+function spDia(){ const u=SP.dias[SP.dias.length-1]; let f=u&&u.fecha?new Date(u.fecha+'T12:00'):new Date(); f.setDate(f.getDate()+1); if(f.getDay()===0) f.setDate(f.getDate()+1); SP.dias.push({fecha:isoDate(f),clases:[]}); spRender(); }
+function spAlumno(di){
+  const d=SP.dias[di], txt=val('spA'+di).trim().toLowerCase(); if(!txt) return;
+  if(!d.fecha){ toast('Primero pon la fecha del día','bad'); return; }
+  const a=DB.alumnos.find(x=>x.nombre.toLowerCase()===txt)||DB.alumnos.find(x=>x.activo&&x.nombre.toLowerCase().includes(txt));
+  if(!a){ toast('No encontré a ese alumno','bad'); return; }
+  const dw=new Date(d.fecha+'T12:00').getDay()||7, mes=d.fecha.slice(0,7);
+  const cs=asigDe(a.id).filter(s=>s.c.dia===dw).map(s=>s.c);
+  if(!cs.length){ toast(`${a.nombre} no tiene clase el ${DIAS_L[dw].toLowerCase()}. Si sí la tomó, usa “Clase sin alumno”.`,'bad'); return; }
+  cs.forEach(c=>{ let it=d.clases.find(x=>x.claseId===c.id);
+    if(!it){ it={claseId:c.id,hora:c.hora,tipo:c.tipo,nivel:c.nivel||'',maestroId:maestroDe(c,mes)||'',tarifa:num(cfg('tarifa_'+TIPO_KEY[c.tipo])),alumnos:[]}; d.clases.push(it); d.clases.sort((x,y)=>String(x.hora).localeCompare(String(y.hora))); }
+    if(SP.cubreId&&it.maestroId===SP.cubreId) toast('Ojo: esa clase ya es del mismo suplente');
+    if(!it.alumnos.some(x=>x.id===a.id)) it.alumnos.push({id:a.id,nombre:a.nombre}); });
+  spRender(); setTimeout(()=>{ const i=$('#spA'+di); if(i) i.focus(); },30);
+}
+function spClase(di,cid){ const d=SP.dias[di], c=byId(DB.clases,cid); const i=d.clases.findIndex(x=>x.claseId===cid);
+  if(i>=0) d.clases.splice(i,1); else { d.clases.push({claseId:c.id,hora:c.hora,tipo:c.tipo,nivel:c.nivel||'',maestroId:maestroDe(c,d.fecha.slice(0,7))||'',tarifa:num(cfg('tarifa_'+TIPO_KEY[c.tipo])),alumnos:alumnosDeClase(c.id).map(a=>({id:a.id,nombre:a.nombre}))}); d.clases.sort((x,y)=>String(x.hora).localeCompare(String(y.hora))); }
+  spRender(); }
+function spManual(di){
+  openModal('Clase sin alumno',`<div class="fgrid"><label class="f">Tipo de clase<select id="smt" class="in">${TIPOS.map(t=>`<option>${t}</option>`).join('')}</select></label><label class="f">Hora<input id="smh" class="in" type="time" step="600" value="16:00"></label>
+    <label class="f full">Maestro de la clase<select id="smm" class="in"><option value="">—</option>${DB.maestros.map(m=>`<option value="${m.id}">${esc(m.nombre)}</option>`).join('')}</select></label></div>`,
+    `<button class="btn" onclick="supModalVolver()">Cancelar</button><button class="btn pri" onclick="SP.dias[${di}].clases.push({claseId:'',hora:val('smh'),tipo:val('smt'),nivel:'',maestroId:val('smm'),tarifa:num(cfg('tarifa_'+TIPO_KEY[val('smt')])),alumnos:[]});supModalVolver()">Agregar</button>`);
+}
+function supModalVolver(){ const keep=SP; openModal(keep.id?'Editar suplencia':'Registrar suplencia','<div id="spBody"></div>',`<span class="spacer"></span><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn pri" onclick="guardarSup()">Guardar</button>`,true); SP=keep; spRender(); }
+function guardarSup(){
+  const ext=!SP.cubreId; if(ext&&!SP.externo.trim()){ toast('Escribe el nombre del suplente','bad'); return; }
+  const dias=SP.dias.filter(d=>d.fecha&&d.clases.length).sort((a,b)=>a.fecha.localeCompare(b.fecha));
+  if(!dias.length){ toast('Agrega al menos una clase que cubrió','bad'); return; }
+  dias.forEach(d=>delete d.ver);
+  const rec={cubreId:SP.cubreId,externo:ext?SP.externo.trim():'',telefono:ext?SP.telefono.trim():'',pago:ext?'aparte':(SP.pago||'quincena'),dias,fecha:dias[0].fecha,quincena:quincenaDeFecha(dias[0].fecha),nota:SP.nota.trim()};
+  if(SP.id){ const x=byId(DB.suplencias,SP.id); ['tipo','clases','faltaId'].forEach(k=>delete x[k]); Object.assign(x,rec); } else DB.suplencias.push({id:uid('Q'),...rec,pagado:null,usuario:USER.nombre});
+  const r=SP.id?byId(DB.suplencias,SP.id):DB.suplencias[DB.suplencias.length-1];
+  log('Suplencia',`${nombreSuplente(r)}: ${supResumen(supItems(r))} · ${money(pagoSuplencia(r))}`); commit(); closeModal(); renderView(); toast('Suplencia guardada','ok');
+  if(r.pago==='aparte'&&!r.pagado) setTimeout(()=>pagarSuplenciaModal(r.id),250);
+}
+function pagarSuplenciaModal(id){
+  const x=byId(DB.suplencias,id), tr=turnoAbierto();
+  openModal('Pagar suplencia',`<div style="text-align:center"><div class="muted">${esc(nombreSuplente(x))}</div><div style="font-size:34px;font-weight:700">${money(pagoSuplencia(x))}</div><div class="tiny muted">${esc(supResumen(supItems(x)))}</div></div>
+    <label class="check" style="margin-top:14px"><input id="sp_caja" type="checkbox" ${tr?'checked':'disabled'}> Se pagó con dinero de la caja de inscripciones${tr?'':' (la caja está cerrada)'}</label>
+    <p class="tiny muted">Se registra como gasto (categoría Nómina) y se genera su papelito para firmar.</p>`,
+    `<button class="btn" onclick="closeModal()">Después</button><button class="btn pri" onclick="pagarSuplencia('${id}')">Marcar como pagado</button>`);
+}
+function pagarSuplencia(id){
+  const x=byId(DB.suplencias,id), tr=turnoAbierto(), caja=!!(tr&&val('sp_caja')), m=pagoSuplencia(x);
+  x.pagado={fecha:hoy(),usuario:USER.nombre,deCaja:caja};
+  DB.gastos.push({id:uid('E'),fecha:hoy(),categoria:'Nómina',concepto:`Suplencia: ${nombreSuplente(x)} (${supItems(x).length} clases)`,monto:m,metodo:'Efectivo',deCaja:caja,cajaDe:'insc',turnoId:caja?tr.id:'',usuario:USER.nombre,fijoId:'',notas:'Pago de suplencia'});
+  log('Pago suplencia',`${nombreSuplente(x)} ${money(m)}`); commit(); closeModal(); renderView(); toast('Suplencia pagada','ok');
+  verPDF(ticketSuplencia(id),`Suplencia_${id}.pdf`);
+}
+function ticketSuplencia(id){
+  const x=byId(DB.suplencias,id), t=new Ticket().header('PAGO DE SUPLENCIA');
+  t.lr('Suplente',nombreSuplente(x)); if(x.telefono) t.lr('Teléfono',x.telefono);
+  t.lr('Se paga',x.pago==='aparte'?'Aparte':'En la quincena');
+  const dias=Array.isArray(x.dias)?x.dias:[{fecha:x.fecha,clases:supItems(x)}];
+  dias.forEach(d=>{ t.sep().text(`${DIAS_L[new Date(d.fecha+'T12:00').getDay()||7]} ${fechaBonita(d.fecha)}`,{bold:true});
+    d.clases.forEach(c=>{ t.lr(`${c.hora?hora12(c.hora)+' ':''}${c.tipo}${c.nivel?' '+c.nivel:''}`,money(c.tarifa),{size:8.5}); t.text(`  de ${c.maestroId?nombreMaestro(c.maestroId):'—'}${(c.alumnos||[]).length?' · '+c.alumnos.map(a=>a.nombre).join(', '):''}`,{size:7.5}); });
+    t.lr('  Subtotal del día',money(sum(d.clases,c=>num(c.tarifa))),{size:8}); });
+  t.sep().lr(`Total (${supItems(x).length} clases)`,money(pagoSuplencia(x)),{bold:true,size:11});
+  if(x.pagado) t.lr('Pagado',fechaBonita(x.pagado.fecha)+(x.pagado.deCaja?' (de caja)':''));
+  if(x.nota) t.text('Notas: '+x.nota,{size:8});
+  t.firma(nombreSuplente(x)); return t;
 }
 function borrarSup(id){ if(!confirm('¿Quitar esta suplencia?')) return; DB.suplencias=DB.suplencias.filter(x=>x.id!==id); log('Quitar suplencia',id); commit(); renderView(); }
 function guardarNomina(q){
   const d=NOMD[q], Q=quincenaInfo(q); const rows=[];
-  Object.entries(d.m).forEach(([id,r])=>{ const c=nomCalcM(r,q,id); if(!c.clases&&!num(r.bono)&&!c.sup) return; const sd=supDe(q,id).map(x=>`${x.clases} ${x.tipo.toLowerCase()} por ${nombreMaestro(x.faltaId)}`).join('; '); rows.push({quincena:q,periodo:Q.txt,tipo:'Maestro',personaId:id,nombre:nombreMaestro(id),grupo:num(r.grupo),bebes:num(r.bebes),adolescentes:num(r.adolescentes),adultos:num(r.adultos),particular:num(r.particular),supClases:c.supClases,suplencias:c.sup,supDetalle:sd,dias:'',sueldoDia:'',bruto:c.bruto,bono:num(r.bono),descuento:num(r.descuento),adelanto:num(r.adelanto),total:c.total,fecha:hoy(),usuario:USER.nombre}); });
+  Object.entries(d.m).forEach(([id,r])=>{ const c=nomCalcM(r,q,id); if(!c.clases&&!num(r.bono)&&!c.sup) return; const sd=supResumen(supDe(q,id).flatMap(x=>supItemsQ(x,q))); rows.push({quincena:q,periodo:Q.txt,tipo:'Maestro',personaId:id,nombre:nombreMaestro(id),grupo:num(r.grupo),bebes:num(r.bebes),adolescentes:num(r.adolescentes),adultos:num(r.adultos),particular:num(r.particular),supClases:c.supClases,suplencias:c.sup,supDetalle:sd,dias:'',sueldoDia:'',bruto:c.bruto,bono:num(r.bono),descuento:num(r.descuento),adelanto:num(r.adelanto),total:c.total,fecha:hoy(),usuario:USER.nombre}); });
   Object.entries(d.p).forEach(([id,r])=>{ const c=nomCalcP(r); if(!num(r.dias)&&!num(r.bono)) return; const p=byId(DB.personal,id)||{}; rows.push({quincena:q,periodo:Q.txt,tipo:p.puesto||'Personal',personaId:id,nombre:p.nombre,grupo:'',bebes:'',adolescentes:'',adultos:'',particular:'',dias:num(r.dias),sueldoDia:num(r.sueldoDia),bruto:c.bruto,bono:num(r.bono),descuento:num(r.descuento),adelanto:num(r.adelanto),total:c.total,fecha:hoy(),usuario:USER.nombre}); });
   if(!rows.length){ toast('Captura al menos las clases de un maestro o los días de alguien','bad'); return; }
   DB.nomina=DB.nomina.filter(n=>n.quincena!==q).concat(rows);
@@ -2180,7 +2264,7 @@ function clasesSegunHorario(q){ // {maestroId:{tipo:n}} clases con alumnos en la
   const add=(mid,t,k)=>{ if(!mid) return; out[mid]=out[mid]||{}; out[mid][t]=Math.max(0,(out[mid][t]||0)+k); };
   for(let d=+Q.ini.slice(8);d<=+Q.fin.slice(8);d++){ const wd=new Date(y,m-1,d).getDay()||7;
     DB.clases.filter(c=>c.dia===wd && alumnosDeClase(c.id).length).forEach(c=>add(maestroDe(c,Q.mes),c.tipo,1)); }
-  DB.suplencias.filter(s=>s.quincena===q).forEach(s=>add(s.faltaId,s.tipo,-num(s.clases)));
+  DB.suplencias.forEach(s=>supItemsQ(s,q).forEach(i=>add(i.maestroId,i.tipo,-1)));
   return out;
 }
 function tirasModal(q){
@@ -2420,8 +2504,8 @@ function expedienteModal(id){
   const ns=nominasDe(id), d=desdeDe(id);
   const anios=[...new Set(ns.map(n=>n.quincena.slice(0,4)).concat([new Date().getFullYear()+'']))].sort().reverse();
   const A=anios.includes(UI.expAnio)?UI.expAnio:anios[0], ny=ns.filter(n=>n.quincena.startsWith(A)).reverse();
-  const sup=DB.suplencias.filter(x=>String(x.fecha||x.quincena).startsWith(A));
-  const cubrio=sup.filter(x=>x.cubreId===id), lo=sup.filter(x=>x.faltaId===id);
+  const supI=DB.suplencias.flatMap(x=>supItems(x).map(i=>({...i,cubreId:x.cubreId}))).filter(i=>String(i.fecha).startsWith(A));
+  const cubrio=supI.filter(i=>i.cubreId===id), lo=supI.filter(i=>i.maestroId===id);
   const notas=DB.notasPersonal.filter(x=>x.personaId===id).sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha)));
   const kp=(l,v,s='')=>`<div class="card kpi" style="box-shadow:none;border:1px solid var(--line);margin:0"><div class="l">${l}</div><div class="v" style="font-size:22px">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
   const cl=P.maestro?TIPOS.map(t=>[t,sum(ny,n=>num(n[TIPO_KEY[t]]))]).filter(x=>x[1]):[];
@@ -2431,7 +2515,7 @@ function expedienteModal(id){
     <div class="seg" style="margin:10px 0 14px">${anios.map(y=>`<button class="${y===A?'on':''}" onclick="UI.expAnio='${y}';expedienteModal('${id}')">${y}</button>`).join('')}</div>
     <div class="grid g4" style="gap:10px;margin-bottom:14px">${kp('Pagado en '+A,money0(sum(ny,'total')),`${ny.length} quincena${ny.length===1?'':'s'}`)}
       ${P.maestro?kp('Clases dadas',sum(cl,x=>x[1]),cl.map(([t,c])=>`${c} ${t.toLowerCase()}`).join(' · ')||'—'):kp('Días trabajados',sum(ny,n=>num(n.dias)),'')}
-      ${P.maestro?kp('Suplencias',`${sum(cubrio,x=>num(x.clases))} / ${sum(lo,x=>num(x.clases))}`,'clases que cubrió / que le cubrieron'):kp('Bonos',money0(sum(ny,n=>num(n.bono))),'')}
+      ${P.maestro?kp('Suplencias',`${cubrio.length} / ${lo.length}`,'clases que cubrió / que le cubrieron'):kp('Bonos',money0(sum(ny,n=>num(n.bono))),'')}
       ${kp('Descuentos y adelantos',money0(sum(ny,n=>num(n.descuento)+num(n.adelanto))),'')}</div>
     <h3 style="margin:0 0 8px">Nóminas de ${A}</h3>
     ${ny.length?`<div class="tw" style="max-height:300px"><table class="t"><thead><tr><th>Quincena</th><th>Cómo se calculó</th><th class="r">Total</th><th></th></tr></thead><tbody>${ny.map(n=>`<tr><td style="white-space:nowrap">${esc(quincenaInfo(n.quincena).corto)}<div class="tiny muted">${esc(n.periodo||'')}</div></td><td class="tiny">${explicarNomina(n).map(esc).join('<br>')}</td><td class="r num"><b>${money(n.total)}</b></td><td class="r"><button class="btn sm ghost" title="Papelito de esta quincena" onclick="verPDF(nominaTiras('${n.quincena}',['${id}']),'Nomina_${n.quincena}.pdf')">${ico('pdf')}</button></td></tr>`).join('')}</tbody></table></div>`:`<div class="tiny faint">No hay nóminas guardadas en ${A}.</div>`}
